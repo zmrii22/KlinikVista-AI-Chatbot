@@ -38,21 +38,46 @@ export function validatePhone(raw: string): Result<string> {
   return { ok: true, value: `${d.slice(0, split)}-${d.slice(split)}` };
 }
 
-export function matchBranch(raw: string): Result<string> {
+export function matchBranch(raw: string, allowedBranches: readonly string[] = CLINIC.branches): Result<string> {
   const t = raw.toLowerCase().replace(/[^a-z ]/g, "").trim();
-  const hit = t
-    ? CLINIC.branches.find((b) => t.includes(b.toLowerCase()) || (t.length >= 4 && b.toLowerCase().includes(t)))
+  const expanded = expandBranchShortcut(t);
+  const hit = expanded
+    ? allowedBranches.find((b) => expanded.includes(b.toLowerCase()) || (expanded.length >= 4 && b.toLowerCase().includes(expanded)))
     : undefined;
   if (!hit) {
     return {
       ok: false,
       error: {
-        ms: `Kami hanya ada cawangan ${CLINIC.branches.join(" dan ")}.`,
-        en: `We only have branches in ${CLINIC.branches.join(" and ")}.`,
+        ms: `Kami hanya ada cawangan ${allowedBranches.join(", ")}.`,
+        en: `We only have branches in ${allowedBranches.join(", ")}.`,
       },
     };
   }
   return { ok: true, value: hit };
+}
+
+function expandBranchShortcut(t: string): string {
+  return t
+    .replace(/\b(kch|kcg)\b/g, "kuching")
+    .replace(/\b(sa|s\.a)\b/g, "shah alam")
+    .replace(/\bklg\b/g, "klang")
+    .replace(/\btj\b/g, "tabuan jaya");
+}
+
+/**
+ * Extracts branch names dynamically from the live FAQ tab (the "Di mana klinik ini?" row)
+ * so editing FAQ #8 in Google Sheets immediately updates accepted booking branches.
+ */
+export function branchesFromFaq(faq: { question: string; answer: string }[]): string[] {
+  const row = faq.find((e) => /di mana|lokasi|cawangan|branch|location/i.test(e.question));
+  if (!row) return [...CLINIC.branches];
+  const parsed = row.answer
+    .replace(/^(cawangan kami di|kami terletak di|terletak di|di)\s+/i, "")
+    .replace(/\.$/, "")
+    .split(/\s*(?:,|dan|and|&|\/)\s*/i)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 3 && s.length <= 40);
+  return parsed.length ? parsed : [...CLINIC.branches];
 }
 
 export function matchService(raw: string): Result<ServiceName> {
@@ -102,14 +127,19 @@ const VALIDATORS: Record<keyof BookingFields, (v: string) => Result<string>> = {
  * Merges newly extracted fields into the running draft and validates each one.
  * Invalid values are dropped (so the bot asks again) and reported as errors.
  */
-export function evaluateBooking(previous: BookingFields, incoming: Partial<BookingFields>, lang: "ms" | "en" = "ms"): BookingState {
+export function evaluateBooking(
+  previous: BookingFields,
+  incoming: Partial<BookingFields>,
+  lang: "ms" | "en" = "ms",
+  allowedBranches: readonly string[] = CLINIC.branches,
+): BookingState {
   const fields: BookingFields = { ...previous };
   const errors: BookingState["errors"] = {};
 
   for (const key of FIELD_ORDER) {
     const raw = incoming[key];
     if (raw == null || String(raw).trim() === "") continue;
-    const result = VALIDATORS[key](String(raw));
+    const result = key === "branch" ? matchBranch(String(raw), allowedBranches) : VALIDATORS[key](String(raw));
     if (result.ok) {
       fields[key] = result.value;
     } else {
@@ -123,10 +153,13 @@ export function evaluateBooking(previous: BookingFields, incoming: Partial<Booki
 }
 
 /** Re-validates a full booking on submit. Returns the first error, if any. */
-export function validateFullBooking(f: BookingFields): { ok: true; fields: Required<{ [K in keyof BookingFields]: string }> } | { ok: false; field: keyof BookingFields; error: string } {
+export function validateFullBooking(
+  f: BookingFields,
+  allowedBranches: readonly string[] = CLINIC.branches,
+): { ok: true; fields: Required<{ [K in keyof BookingFields]: string }> } | { ok: false; field: keyof BookingFields; error: string } {
   const out = {} as { [K in keyof BookingFields]: string };
   for (const key of FIELD_ORDER) {
-    const r = VALIDATORS[key](String(f[key] ?? ""));
+    const r = key === "branch" ? matchBranch(String(f[key] ?? ""), allowedBranches) : VALIDATORS[key](String(f[key] ?? ""));
     if (!r.ok) return { ok: false, field: key, error: r.error.ms };
     out[key] = r.value;
   }
@@ -205,12 +238,16 @@ const MONTHS_MAP: Record<string, number> = {
  * Extracts branch, service, phone, and date directly from the user's message so
  * lightweight models can never silently drop fields out of the booking JSON.
  */
-export function extractBookingHints(text: string, today = todayInClinic()): Partial<BookingFields> {
+export function extractBookingHints(
+  text: string,
+  today = todayInClinic(),
+  allowedBranches: readonly string[] = CLINIC.branches,
+): Partial<BookingFields> {
   const hints: Partial<BookingFields> = {};
-  const lower = text.toLowerCase();
+  const lower = expandBranchShortcut(text.toLowerCase());
 
-  // Branch
-  for (const b of CLINIC.branches) {
+  // Branch (dynamically matched against live FAQ branches)
+  for (const b of allowedBranches) {
     if (lower.includes(b.toLowerCase())) {
       hints.branch = b;
       break;
@@ -260,9 +297,9 @@ function extractDateIso(text: string, today: ClinicToday): string | null {
     return candidate;
   }
 
-  // Relative Malay / English words
-  if (/\b(hari\s*ini|today)\b/i.test(text)) return today.iso;
-  if (/\b(esok|besok|tomorrow)\b/i.test(text)) return addDaysIso(today.iso, 1);
+  // Relative Malay / English / SMS short forms
+  if (/\b(hari\s*ini|hr\s*ni|harini|today|tdy)\b/i.test(text)) return today.iso;
+  if (/\b(esok|besok|bsk|esk|tomorrow|tmr|tmrw)\b/i.test(text)) return addDaysIso(today.iso, 1);
   if (/\blusa\b/i.test(text)) return addDaysIso(today.iso, 2);
 
   // Weekday names ("Isnin depan", "Sabtu ni", "Ahad ini")

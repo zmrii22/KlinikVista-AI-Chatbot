@@ -1,6 +1,6 @@
 import "server-only";
 import { checkGuardrails, findSafetyFaq, guardrailReply, looksEnglish } from "../guardrails";
-import { emptyFields, evaluateBooking, extractBookingHints } from "../booking";
+import { branchesFromFaq, emptyFields, evaluateBooking, extractBookingHints } from "../booking";
 import { generateJson, type GeminiMessage } from "../ai/gemini";
 import { buildSystemPrompt, REPLY_SCHEMA, type ModelReply } from "../ai/prompt";
 import type { BookingFields, BookingState, ChatResponse, ChatTurn, FaqEntry, FaqSnapshot } from "../types";
@@ -98,8 +98,9 @@ export async function respond(input: {
   }
 
   // 4. Booking: merge model extraction + deterministic hints so lightweight models never drop fields
+  const allowedBranches = branchesFromFaq(faq.entries);
   const modelBooking = out.booking ?? {};
-  const hints = kind === "booking" || hasAny(draft) ? extractBookingHints(message) : {};
+  const hints = kind === "booking" || hasAny(draft) ? extractBookingHints(message, undefined, allowedBranches) : {};
   const incomingBooking: Partial<BookingFields> = {
     name: modelBooking.name ?? null,
     phone: modelBooking.phone ?? hints.phone ?? null,
@@ -111,7 +112,7 @@ export async function respond(input: {
   let booking: BookingState | null = null;
 
   if (kind === "booking" || hasAny(draft) || hasIncomingBooking) {
-    booking = evaluateBooking(draft, incomingBooking, lang);
+    booking = evaluateBooking(draft, incomingBooking, lang, allowedBranches);
     const errors = Object.values(booking.errors);
     if (errors.length) {
       kind = "booking";

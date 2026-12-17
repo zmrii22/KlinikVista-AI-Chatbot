@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { validateFullBooking } from "@/lib/booking";
+import { branchesFromFaq, validateFullBooking } from "@/lib/booking";
 import { appendBooking, getFaq, SheetError } from "@/lib/sheet";
 import { checkRateLimit, clientIp } from "@/lib/rate-limit";
 import { normalise } from "@/lib/guardrails";
@@ -38,13 +38,24 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Sila lengkapkan semua maklumat temu janji." }, { status: 400 });
   }
 
-  const validated = validateFullBooking({
-    name: parsed.data.name,
-    phone: parsed.data.phone,
-    branch: parsed.data.branch,
-    service: parsed.data.service,
-    date: parsed.data.date,
-  });
+  let liveFaq: { id: number; question: string; answer: string }[] = [];
+  try {
+    liveFaq = (await getFaq()).entries;
+  } catch {
+    // Fall back to default clinic branches if FAQ read fails momentarily
+  }
+  const allowedBranches = liveFaq.length ? branchesFromFaq(liveFaq) : undefined;
+
+  const validated = validateFullBooking(
+    {
+      name: parsed.data.name,
+      phone: parsed.data.phone,
+      branch: parsed.data.branch,
+      service: parsed.data.service,
+      date: parsed.data.date,
+    },
+    allowedBranches,
+  );
 
   if (!validated.ok) {
     return NextResponse.json({ error: validated.error, field: validated.field }, { status: 400 });

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import type {
   BookingFields,
   BookingState,
@@ -56,7 +57,13 @@ function uid() {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 }
 
-export function ChatApp() {
+type ChatAppProps = {
+  mode?: "full" | "widget";
+  queuedPrompt?: { id: number; text: string } | null;
+  onCloseWidget?: () => void;
+};
+
+export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: ChatAppProps) {
   const [sessionId, setSessionId] = useState(() => uid());
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
@@ -79,6 +86,7 @@ export function ChatApp() {
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const lastQueuedId = useRef<number>(0);
 
   async function loadFaq() {
     setFaq((prev) => ({ ...prev, loading: true, error: null }));
@@ -112,6 +120,14 @@ export function ChatApp() {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages, sending]);
+
+  useEffect(() => {
+    if (queuedPrompt && queuedPrompt.id !== lastQueuedId.current) {
+      lastQueuedId.current = queuedPrompt.id;
+      sendMessage(queuedPrompt.text);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queuedPrompt]);
 
   function autoResize(el: HTMLTextAreaElement) {
     el.style.height = "auto";
@@ -204,11 +220,11 @@ export function ChatApp() {
     : [];
 
   return (
-    <div className="shell">
+    <div className={mode === "widget" ? "shell shell-widget" : "shell"}>
       <header className="topbar">
         <div className="brand">
           <div className="brand-mark">
-            <AiSupportIcon size={21} />
+            <AiSupportIcon size={mode === "widget" ? 19 : 21} />
             <span className="brand-online" aria-hidden="true" />
           </div>
           <div>
@@ -218,6 +234,11 @@ export function ChatApp() {
         </div>
 
         <div className="topbar-actions">
+          {mode === "full" && (
+            <Link href="/" className="icon-btn" style={{ textDecoration: "none" }}>
+              Laman Utama
+            </Link>
+          )}
           <button
             type="button"
             className="sync-pill tabular"
@@ -234,7 +255,7 @@ export function ChatApp() {
             {faq.error ? (
               <span>Sheet tidak tersambung</span>
             ) : faq.loading && !faq.count ? (
-              <span>Menyambung Sheet…</span>
+              <span>Menyambung…</span>
             ) : (
               <span>
                 {faq.count} FAQ
@@ -253,27 +274,42 @@ export function ChatApp() {
               if (!drawerOpen) setDrawerTab("telemetry");
               setDrawerOpen((v) => !v);
             }}
+            title="Buka panel pemeriksa AI"
           >
             <InspectorIcon />
-            <span className="btn-label-sm">Inspector</span>
+            {mode === "full" && <span className="btn-label-sm">Inspector</span>}
           </button>
+
+          {mode === "widget" && (
+            <Link href="/chat" className="icon-btn" style={{ textDecoration: "none" }} title="Buka skrin penuh">
+              Skrin Penuh
+            </Link>
+          )}
 
           {messages.length > 0 && (
             <button type="button" className="icon-btn" onClick={handleReset} title="Mula perbualan baharu">
               <RefreshIcon />
-              <span className="btn-label-sm">Baharu</span>
+              {mode === "full" && <span className="btn-label-sm">Baharu</span>}
+            </button>
+          )}
+
+          {mode === "widget" && onCloseWidget && (
+            <button type="button" className="icon-btn" onClick={onCloseWidget} aria-label="Tutup tetingkap chat">
+              <CloseIcon />
             </button>
           )}
         </div>
       </header>
 
-      <div className="info-strip" aria-label="Maklumat ringkas klinik">
-        <span className="info-strip-item">Cawangan: Shah Alam &amp; Klang</span>
-        <span className="info-strip-item">Isn–Jum 9pg–9mlm · Sab 9pg–5ptg · Ahad Tutup</span>
-        <a href="tel:999" className="info-strip-item info-strip-emergency">
-          <PhoneIcon size={13} /> Kecemasan: 999
-        </a>
-      </div>
+      {mode === "full" && (
+        <div className="info-strip" aria-label="Maklumat ringkas klinik">
+          <span className="info-strip-item">Jawapan terus dari Google Sheet FAQ</span>
+          <span className="info-strip-item">Isn–Jum 9pg–9mlm · Sab 9pg–5ptg · Ahad Tutup</span>
+          <a href="tel:999" className="info-strip-item info-strip-emergency">
+            <PhoneIcon size={13} /> Kecemasan: 999
+          </a>
+        </div>
+      )}
 
       <div className="workspace">
         <main className="chat-column">
