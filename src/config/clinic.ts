@@ -14,7 +14,18 @@ export const CLINIC = {
 
   /** Canonical service names written to the Temu Janji tab, with accepted aliases. */
   services: {
-    "Konsultasi doktor": ["konsultasi", "jumpa doktor", "doktor", "consultation", "see a doctor", "gp"],
+    "Konsultasi doktor": [
+      "konsultasi",
+      "jumpa doktor",
+      "doktor",
+      "consultation",
+      "see a doctor",
+      "gp",
+      "surat sakit",
+      "sijil sakit",
+      "mc",
+      "rawatan biasa",
+    ],
     "Medical checkup asas": ["medical checkup", "checkup", "check up", "check-up", "pemeriksaan kesihatan", "health screening"],
     "Ujian darah gula dan kolesterol": ["ujian darah", "blood test", "gula", "kolesterol", "cholesterol", "sugar test"],
     "Vaksin influenza": ["vaksin", "influenza", "flu", "vaccine", "flu shot"],

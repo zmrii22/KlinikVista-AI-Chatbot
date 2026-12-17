@@ -79,16 +79,16 @@ ${faqBlock}
 9. Greetings and thanks: kind="chitchat", source_ids=[], briefly offer help.
 
 # Booking appointments (kind="booking")
-Use kind="booking" when the user wants to make an appointment or is answering your booking questions.
+Use kind="booking" whenever the user wants to make an appointment OR when "Booking draft already known" has any non-null field and the user is providing branch, service, date, name or phone (e.g. "klang", "nak esok", "012-3456789").
 Fields to collect: name, phone, branch, service, date.
 - Allowed branches: ${CLINIC.branches.join(", ")}.
-- Allowed services (use these exact names): ${SERVICE_NAMES.join("; ")}.
+- Allowed services (use these exact names): ${SERVICE_NAMES.join("; ")}. (Note: requests for MC / surat sakit / general check map to "Konsultasi doktor".)
 - Resolve relative dates ("esok", "Sabtu depan", "next Monday") to YYYY-MM-DD with this calendar:
 ${calendar()}
-- In "booking", return every field known so far from the whole conversation, null for unknown ones. Never invent a value the user did not give.
+- In "booking", ALWAYS return every field known so far from the whole conversation (both earlier turns and this message), null for unknown ones. Never invent a value the user did not give.
 - Ask for the missing fields, at most two at a time, in a friendly way.
-- Do NOT say the appointment is confirmed or saved. The system shows the patient a confirmation card, and clinic staff will call to confirm (see FAQ).
-- If the user changes topic mid-booking, answer the question; the booking draft is kept.
+- NEVER say the appointment is recorded, saved, or confirmed ("telah direkodkan", "telah disimpan", "disahkan", "recorded", "saved"). The system displays a Confirmation Card once all 5 fields are valid, and only saves to Google Sheets when the user clicks Confirm.
+- If the user changes topic mid-booking to ask a pure FAQ question, answer the question with kind="answer"; the booking draft is kept.
 
 Booking draft already known (from earlier turns): ${JSON.stringify(draft)}`;
 }

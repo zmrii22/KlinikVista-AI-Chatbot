@@ -28,6 +28,7 @@ describe("Booking validation", () => {
     expect(matchService("checkup")).toEqual({ ok: true, value: "Medical checkup asas" });
     expect(matchService("flu shot")).toEqual({ ok: true, value: "Vaksin influenza" });
     expect(matchService("cuci luka")).toEqual({ ok: true, value: "Cuci luka" });
+    expect(matchService("servis surat sakit")).toEqual({ ok: true, value: "Konsultasi doktor" });
     expect(matchService("cabut gigi").ok).toBe(false);
   });
 

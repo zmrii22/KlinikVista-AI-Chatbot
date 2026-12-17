@@ -26,6 +26,14 @@ const BOOKING_READY = {
   en: "Thank you! Please check the details below and press Confirm. Clinic staff will contact you to confirm.",
 };
 
+const MISSING_LABEL: Record<keyof BookingFields, { ms: string; en: string }> = {
+  name: { ms: "nama penuh", en: "full name" },
+  phone: { ms: "nombor telefon", en: "phone number" },
+  branch: { ms: "cawangan (Shah Alam atau Klang)", en: "branch (Shah Alam or Klang)" },
+  service: { ms: "jenis servis", en: "service" },
+  date: { ms: "tarikh pilihan", en: "preferred date" },
+};
+
 export async function respond(input: {
   message: string;
   history: ChatTurn[];
@@ -89,15 +97,29 @@ export async function respond(input: {
     }
   }
 
-  // 4. Booking: validate whatever the model extracted
+  // 4. Booking: ALWAYS merge any extracted booking fields (even if the model labelled the turn "answer")
+  const incomingBooking = out.booking ?? {};
+  const hasIncomingBooking = Object.values(incomingBooking).some((v) => v != null && String(v).trim() !== "");
   let booking: BookingState | null = null;
-  if (kind === "booking" || hasAny(draft)) {
-    booking = evaluateBooking(draft, kind === "booking" ? out.booking ?? {} : {}, lang);
+
+  if (kind === "booking" || hasAny(draft) || hasIncomingBooking) {
+    booking = evaluateBooking(draft, incomingBooking, lang);
     const errors = Object.values(booking.errors);
-    if (kind === "booking" && errors.length) {
+    if (errors.length) {
+      kind = "booking";
       reply = errors.join(" ");
-    } else if (kind === "booking" && booking.complete) {
+    } else if (booking.complete) {
+      kind = "booking";
       reply = BOOKING_READY[lang];
+    } else if (kind === "booking" || hasIncomingBooking) {
+      // Never let the model falsely claim a booking was recorded while fields are still missing
+      if (/telah\s*(di)?rekod|telah\s*disimpan|telah\s*ditempah|recorded|has been saved/i.test(reply)) {
+        const missingLabels = booking.missing.map((m) => MISSING_LABEL[m][lang]).join(", ");
+        reply =
+          lang === "en"
+            ? `I still need a few details before we can submit your booking: ${missingLabels}.`
+            : `Saya masih perlukan beberapa maklumat sebelum menghantar temu janji anda: ${missingLabels}.`;
+      }
     }
     if (!hasAny(booking.fields)) booking = null;
   }
