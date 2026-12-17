@@ -2,9 +2,9 @@
 
 Pembantu AI klinik untuk penilaian teknikal **Vista Medical Group** (data rekaan sepenuhnya). Chatbot ini menjawab soalan pesakit secara langsung berdasarkan tab `FAQ` dalam Google Sheet, mengingati konteks perbualan, merekod permintaan temu janji ke tab `Temu Janji`, dan menguatkuasakan keselamatan klinikal tanpa bergantung kepada prompt AI semata-mata.
 
-> **Pautan Penghantaran** *(kemas kini pautan anda selepas deploy)*
-> - **Chatbot (aktif ≥ 7 hari):** `https://<nama-anda>.vercel.app`
-> - **Salinan Google Sheet (akses Viewer):** `https://docs.google.com/spreadsheets/d/<ID_SHEET_ANDA>/edit?usp=sharing`
+> **Pautan Penghantaran**
+> - **Chatbot (aktif ≥ 7 hari):** https://klinik-vista-ai-chatbot.vercel.app
+> - **Salinan Google Sheet (akses Viewer):** `https://docs.google.com/spreadsheets/d/<ID_SHEET_ANDA>/edit?usp=sharing` *(kemas kini dengan pautan Viewer anda)*
 > - **Video Demo (≤ 3 minit):** *(disertakan dalam mesej WhatsApp)*
 
 ---
