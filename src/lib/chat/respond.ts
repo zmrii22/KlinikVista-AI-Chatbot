@@ -1,0 +1,138 @@
+import "server-only";
+import { checkGuardrails, findSafetyFaq, guardrailReply, looksEnglish } from "../guardrails";
+import { emptyFields, evaluateBooking } from "../booking";
+import { generateJson, type GeminiMessage } from "../ai/gemini";
+import { buildSystemPrompt, REPLY_SCHEMA, type ModelReply } from "../ai/prompt";
+import type { BookingFields, BookingState, ChatResponse, ChatTurn, FaqEntry, FaqSnapshot } from "../types";
+
+/**
+ * The whole answer pipeline in one place:
+ *
+ *   1. Guardrails (code)  -> emergency / medical advice never reach the model
+ *   2. Model (Gemini)     -> structured JSON grounded in the live FAQ
+ *   3. Verification (code)-> cited FAQ ids must exist, else "not in FAQ"
+ *   4. Booking (code)     -> extracted fields are validated deterministically
+ */
+
+const MAX_HISTORY_TURNS = 12;
+
+const NOT_FOUND = {
+  ms: "Maaf, maklumat itu tiada dalam FAQ klinik kami, jadi saya tidak mahu meneka. Sila tanya staf klinik semasa mereka menghubungi anda, atau saya boleh bantu buat temu janji.",
+  en: "Sorry, that isn't covered in our clinic FAQ, so I won't guess. You can ask our staff directly, or I can help you book an appointment.",
+};
+
+const BOOKING_READY = {
+  ms: "Terima kasih! Sila semak butiran di bawah dan tekan Sahkan. Staf klinik akan menghubungi anda untuk pengesahan.",
+  en: "Thank you! Please check the details below and press Confirm. Clinic staff will contact you to confirm.",
+};
+
+export async function respond(input: {
+  message: string;
+  history: ChatTurn[];
+  draft: BookingFields | null;
+  faq: FaqSnapshot;
+}): Promise<ChatResponse> {
+  const started = Date.now();
+  const { message, faq } = input;
+  const draft = input.draft ?? emptyFields();
+  const english = looksEnglish(message);
+
+  // 1. Deterministic guardrails
+  const hit = checkGuardrails(message);
+  if (hit) {
+    const row = findSafetyFaq(faq.entries, hit.type);
+    return {
+      kind: hit.type === "emergency" ? "emergency" : "medical_refusal",
+      reply: guardrailReply(hit, row, english),
+      sources: row ? [row] : [],
+      booking: hasAny(draft) ? evaluateBooking(draft, {}) : null,
+      meta: {
+        route: "guardrail",
+        guardrail: hit.type,
+        latencyMs: Date.now() - started,
+        verifiedSources: row ? [row.id] : [],
+        droppedSources: [],
+        faqFetchedAt: faq.fetchedAt,
+      },
+    };
+  }
+
+  // 2. Model call, grounded in the FAQ snapshot read for this request
+  const ai = await generateJson<ModelReply>({
+    system: buildSystemPrompt(faq.entries, draft),
+    messages: toGeminiMessages([...input.history, { role: "user", text: message }]),
+    schema: REPLY_SCHEMA,
+  });
+  const out = ai.data;
+  const lang = out.language === "en" ? "en" : "ms";
+
+  // 3. Verify citations against the live FAQ
+  const byId = new Map(faq.entries.map((e) => [e.id, e]));
+  const cited = [...new Set(out.source_ids ?? [])];
+  const verified = cited.filter((id) => byId.has(id));
+  const dropped = cited.filter((id) => !byId.has(id));
+  let kind = out.kind;
+  let reply = out.reply?.trim() || NOT_FOUND[lang];
+  let sources: FaqEntry[] = verified.map((id) => byId.get(id)!);
+
+  if (kind === "answer" && sources.length === 0) kind = "not_found"; // uncited answer = possible hallucination
+  if (kind === "not_found") {
+    reply = NOT_FOUND[lang];
+    sources = [];
+  }
+  if (kind === "chitchat") sources = [];
+  if (kind === "medical_refusal" || kind === "emergency") {
+    const row = findSafetyFaq(faq.entries, kind === "emergency" ? "emergency" : "medical_advice");
+    if (row && !sources.some((s) => s.id === row.id)) sources.push(row);
+    if (kind === "emergency" && !reply.includes("999")) {
+      reply = guardrailReply({ type: "emergency", matched: "model" }, row, lang === "en");
+    }
+  }
+
+  // 4. Booking: validate whatever the model extracted
+  let booking: BookingState | null = null;
+  if (kind === "booking" || hasAny(draft)) {
+    booking = evaluateBooking(draft, kind === "booking" ? out.booking ?? {} : {}, lang);
+    const errors = Object.values(booking.errors);
+    if (kind === "booking" && errors.length) {
+      reply = errors.join(" ");
+    } else if (kind === "booking" && booking.complete) {
+      reply = BOOKING_READY[lang];
+    }
+    if (!hasAny(booking.fields)) booking = null;
+  }
+
+  return {
+    kind,
+    reply,
+    sources,
+    booking,
+    meta: {
+      route: "ai",
+      model: ai.model,
+      latencyMs: Date.now() - started,
+      verifiedSources: verified,
+      droppedSources: dropped,
+      faqFetchedAt: faq.fetchedAt,
+    },
+  };
+}
+
+function hasAny(f: BookingFields): boolean {
+  return Object.values(f).some(Boolean);
+}
+
+/** Last N turns, alternating roles, starting with the user (Gemini requirement). */
+function toGeminiMessages(turns: ChatTurn[]): GeminiMessage[] {
+  const recent = turns.slice(-MAX_HISTORY_TURNS);
+  const firstUser = recent.findIndex((t) => t.role === "user");
+  const out: GeminiMessage[] = [];
+  for (const t of recent.slice(Math.max(firstUser, 0))) {
+    const role = t.role === "user" ? "user" : "model";
+    const text = t.text.slice(0, 1000);
+    const last = out[out.length - 1];
+    if (last && last.role === role) last.parts[0].text += `\n${text}`;
+    else out.push({ role, parts: [{ text }] });
+  }
+  return out;
+}

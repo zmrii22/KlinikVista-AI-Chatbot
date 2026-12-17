@@ -1,0 +1,79 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { validateFullBooking } from "@/lib/booking";
+import { appendBooking, getFaq, SheetError } from "@/lib/sheet";
+import { checkRateLimit, clientIp } from "@/lib/rate-limit";
+import { normalise } from "@/lib/guardrails";
+
+export const dynamic = "force-dynamic";
+
+const BookingSubmitSchema = z.object({
+  name: z.string().trim().min(1),
+  phone: z.string().trim().min(1),
+  branch: z.string().trim().min(1),
+  service: z.string().trim().min(1),
+  date: z.string().trim().min(1),
+  idempotencyKey: z.string().trim().min(8).max(64),
+});
+
+export async function POST(req: Request) {
+  const ip = clientIp(req);
+  const rl = checkRateLimit(`booking:${ip}`, 8, 60_000);
+  if (!rl.ok) {
+    return NextResponse.json(
+      { error: `Terlalu banyak percubaan tempahan. Cuba lagi dalam ${rl.retryAfterSec} saat.` },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } },
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Permintaan JSON tidak sah." }, { status: 400 });
+  }
+
+  const parsed = BookingSubmitSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Sila lengkapkan semua maklumat temu janji." }, { status: 400 });
+  }
+
+  const validated = validateFullBooking({
+    name: parsed.data.name,
+    phone: parsed.data.phone,
+    branch: parsed.data.branch,
+    service: parsed.data.service,
+    date: parsed.data.date,
+  });
+
+  if (!validated.ok) {
+    return NextResponse.json({ error: validated.error, field: validated.field }, { status: 400 });
+  }
+
+  try {
+    const receipt = await appendBooking({
+      ...validated.fields,
+      idempotencyKey: parsed.data.idempotencyKey,
+    });
+
+    // If the patient booked a medical checkup, attach the fasting reminder straight from the live FAQ
+    let prepNote: { id: number; text: string } | null = null;
+    if (validated.fields.service === "Medical checkup asas") {
+      try {
+        const faq = await getFaq();
+        const fastingRow = faq.entries.find((e) => /puasa|fasting/.test(normalise(`${e.question} ${e.answer}`)));
+        if (fastingRow) prepNote = { id: fastingRow.id, text: fastingRow.answer };
+      } catch {
+        // Non-critical: booking is already saved
+      }
+    }
+
+    return NextResponse.json({ ok: true, ...receipt, prepNote });
+  } catch (err) {
+    if (err instanceof SheetError) {
+      return NextResponse.json({ error: err.message }, { status: 503 });
+    }
+    console.error("[/api/booking]", err);
+    return NextResponse.json({ error: "Tempahan gagal disimpan. Sila cuba semula." }, { status: 500 });
+  }
+}
