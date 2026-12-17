@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   emptyFields,
   evaluateBooking,
+  extractBookingHints,
   matchBranch,
   matchService,
   validateDate,
@@ -55,5 +56,22 @@ describe("Booking validation", () => {
     expect(step2.complete).toBe(true);
     expect(step2.fields.name).toBe("Ahmad Danial");
     expect(validateFullBooking(step2.fields).ok).toBe(true);
+  });
+
+  it("extracts branch, service, phone and relative dates deterministically", () => {
+    const today = { iso: "2026-12-17", weekday: "Thursday", minutes: 600, time: "10:00" };
+    const h1 = extractBookingHints("Klang, medical checkup asas, Isnin depan", today);
+    expect(h1).toEqual({
+      branch: "Klang",
+      service: "Medical checkup asas",
+      date: "2026-12-21",
+    });
+
+    const h2 = extractBookingHints("klang , dan servis surat sakit", today);
+    expect(h2.branch).toBe("Klang");
+    expect(h2.service).toBe("Konsultasi doktor");
+
+    const h3 = extractBookingHints("nak esok", today);
+    expect(h3.date).toBe("2026-12-18");
   });
 });

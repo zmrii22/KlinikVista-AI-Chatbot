@@ -11,8 +11,8 @@ import type {
   ReplyMeta,
 } from "@/lib/types";
 import {
+  AiSupportIcon,
   AlertIcon,
-  ClinicMark,
   CloseIcon,
   InspectorIcon,
   PhoneIcon,
@@ -27,6 +27,7 @@ type Message = {
   id: string;
   role: "user" | "assistant";
   text: string;
+  time: string;
   kind?: ReplyKind;
   sources?: FaqEntry[];
   bookingReady?: BookingFields | null;
@@ -121,7 +122,7 @@ export function ChatApp() {
     const text = rawText.trim();
     if (!text || sending) return;
 
-    const userMsg: Message = { id: uid(), role: "user", text };
+    const userMsg: Message = { id: uid(), role: "user", text, time: nowTime() };
     const history: ChatTurn[] = messages.slice(-12).map((m) => ({ role: m.role, text: m.text }));
 
     setMessages((prev) => [...prev, userMsg]);
@@ -145,7 +146,7 @@ export function ChatApp() {
       if (!res.ok) {
         setMessages((prev) => [
           ...prev,
-          { id: uid(), role: "assistant", text: data.error || "Ralat pelayan. Sila cuba lagi." },
+          { id: uid(), role: "assistant", text: data.error || "Ralat pelayan. Sila cuba lagi.", time: nowTime() },
         ]);
         return;
       }
@@ -158,6 +159,7 @@ export function ChatApp() {
         id: uid(),
         role: "assistant",
         text: payload.reply,
+        time: nowTime(),
         kind: payload.kind,
         sources: payload.sources,
         bookingReady: payload.booking?.complete ? payload.booking.fields : null,
@@ -172,6 +174,7 @@ export function ChatApp() {
           id: uid(),
           role: "assistant",
           text: "Sambungan terputus. Sila semak internet anda dan cuba semula.",
+          time: nowTime(),
         },
       ]);
     } finally {
@@ -205,11 +208,12 @@ export function ChatApp() {
       <header className="topbar">
         <div className="brand">
           <div className="brand-mark">
-            <ClinicMark />
+            <AiSupportIcon size={21} />
+            <span className="brand-online" aria-hidden="true" />
           </div>
           <div>
-            <h1 className="brand-name">KlinikVista</h1>
-            <p className="brand-sub">Shah Alam &amp; Klang · Pembantu AI Klinik</p>
+            <h1 className="brand-name">KlinikVista AI</h1>
+            <p className="brand-sub">Khidmat Pelanggan AI · Dalam Talian</p>
           </div>
         </div>
 
@@ -263,6 +267,14 @@ export function ChatApp() {
         </div>
       </header>
 
+      <div className="info-strip" aria-label="Maklumat ringkas klinik">
+        <span className="info-strip-item">Cawangan: Shah Alam &amp; Klang</span>
+        <span className="info-strip-item">Isn–Jum 9pg–9mlm · Sab 9pg–5ptg · Ahad Tutup</span>
+        <a href="tel:999" className="info-strip-item info-strip-emergency">
+          <PhoneIcon size={13} /> Kecemasan: 999
+        </a>
+      </div>
+
       <div className="workspace">
         <main className="chat-column">
           <div className="messages-scroll" ref={scrollRef}>
@@ -292,6 +304,20 @@ export function ChatApp() {
 
               {messages.map((m) => (
                 <div key={m.id} className={`msg-row ${m.role}`}>
+                  {m.role === "assistant" ? (
+                    <div className="msg-meta">
+                      <span className="msg-avatar" aria-hidden="true">
+                        <AiSupportIcon size={14} />
+                      </span>
+                      <span className="msg-sender">KlinikVista AI</span>
+                      <span className="tabular">{m.time}</span>
+                    </div>
+                  ) : (
+                    <div className="msg-meta">
+                      <span className="tabular">{m.time}</span>
+                    </div>
+                  )}
+
                   <div
                     className={`bubble ${
                       m.role === "user"
@@ -496,6 +522,14 @@ function MessageText({ text }: { text: string }) {
       })}
     </>
   );
+}
+
+function nowTime(): string {
+  return new Intl.DateTimeFormat("ms-MY", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(new Date());
 }
 
 function shortTime(iso: string): string {

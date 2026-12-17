@@ -1,6 +1,6 @@
 import "server-only";
 import { checkGuardrails, findSafetyFaq, guardrailReply, looksEnglish } from "../guardrails";
-import { emptyFields, evaluateBooking } from "../booking";
+import { emptyFields, evaluateBooking, extractBookingHints } from "../booking";
 import { generateJson, type GeminiMessage } from "../ai/gemini";
 import { buildSystemPrompt, REPLY_SCHEMA, type ModelReply } from "../ai/prompt";
 import type { BookingFields, BookingState, ChatResponse, ChatTurn, FaqEntry, FaqSnapshot } from "../types";
@@ -97,8 +97,16 @@ export async function respond(input: {
     }
   }
 
-  // 4. Booking: ALWAYS merge any extracted booking fields (even if the model labelled the turn "answer")
-  const incomingBooking = out.booking ?? {};
+  // 4. Booking: merge model extraction + deterministic hints so lightweight models never drop fields
+  const modelBooking = out.booking ?? {};
+  const hints = kind === "booking" || hasAny(draft) ? extractBookingHints(message) : {};
+  const incomingBooking: Partial<BookingFields> = {
+    name: modelBooking.name ?? null,
+    phone: modelBooking.phone ?? hints.phone ?? null,
+    branch: modelBooking.branch ?? hints.branch ?? null,
+    service: modelBooking.service ?? hints.service ?? null,
+    date: modelBooking.date ?? hints.date ?? null,
+  };
   const hasIncomingBooking = Object.values(incomingBooking).some((v) => v != null && String(v).trim() !== "");
   let booking: BookingState | null = null;
 

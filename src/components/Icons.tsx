@@ -1,6 +1,32 @@
-/** Consistent 1.75px-stroke clinical icons (no emoji or external icon bloat). */
+/** Consistent 1.75px-stroke clinical & AI support icons (no emoji or external bloat). */
 
 type IconProps = { size?: number };
+
+/** Customer-service headset paired with a subtle AI spark — real production AI concierge mark. */
+export function AiSupportIcon({ size = 20 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M4 13v-1a8 8 0 0 1 16 0v1"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+      />
+      <rect x="3" y="12.5" width="3.5" height="6" rx="1.75" stroke="currentColor" strokeWidth="1.8" />
+      <rect x="17.5" y="12.5" width="3.5" height="6" rx="1.75" stroke="currentColor" strokeWidth="1.8" />
+      <path
+        d="M19.25 18.5v.5a2.5 2.5 0 0 1-2.5 2.5H13"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+      <path
+        d="M12 7.5 12.8 9.7 15 10.5 12.8 11.3 12 13.5 11.2 11.3 9 10.5 11.2 9.7 12 7.5Z"
+        fill="currentColor"
+      />
+    </svg>
+  );
+}
 
 export function ClinicMark({ size = 18 }: IconProps) {
   return (

@@ -173,3 +173,106 @@ export function formatDateMs(iso: string): string {
     new Date(Date.UTC(y, m - 1, d)),
   );
 }
+
+// ---------- deterministic fallback extractor (protects against lightweight LLM JSON drops) ----------
+
+const WEEKDAY_ALIASES: { re: RegExp; day: number }[] = [
+  { re: /\b(ahad|sunday)\b/i, day: 0 },
+  { re: /\b(isnin|monday)\b/i, day: 1 },
+  { re: /\b(selasa|tuesday)\b/i, day: 2 },
+  { re: /\b(rabu|wednesday)\b/i, day: 3 },
+  { re: /\b(khamis|thursday)\b/i, day: 4 },
+  { re: /\b(jumaat|friday)\b/i, day: 5 },
+  { re: /\b(sabtu|saturday)\b/i, day: 6 },
+];
+
+const MONTHS_MAP: Record<string, number> = {
+  jan: 1, januari: 1, january: 1,
+  feb: 2, februari: 2, february: 2,
+  mac: 3, mar: 3, march: 3,
+  apr: 4, april: 4,
+  mei: 5, may: 5,
+  jun: 6, june: 6,
+  jul: 7, julai: 7, july: 7,
+  ogo: 8, ogos: 8, aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9,
+  okt: 10, oct: 10, oktober: 10, october: 10,
+  nov: 11, november: 11,
+  dis: 12, dec: 12, disember: 12, december: 12,
+};
+
+/**
+ * Extracts branch, service, phone, and date directly from the user's message so
+ * lightweight models can never silently drop fields out of the booking JSON.
+ */
+export function extractBookingHints(text: string, today = todayInClinic()): Partial<BookingFields> {
+  const hints: Partial<BookingFields> = {};
+  const lower = text.toLowerCase();
+
+  // Branch
+  for (const b of CLINIC.branches) {
+    if (lower.includes(b.toLowerCase())) {
+      hints.branch = b;
+      break;
+    }
+  }
+
+  // Service
+  const svc = matchService(text);
+  if (svc.ok) hints.service = svc.value;
+
+  // Phone (MY mobile or landline)
+  const phoneMatch = text.match(/(?:\+?60|0)(?:1\d[\s\-]?\d{3,4}[\s\-]?\d{4}|[3-9][\s\-]?\d{3,4}[\s\-]?\d{4})/);
+  if (phoneMatch) hints.phone = phoneMatch[0];
+
+  // Date
+  const extractedDate = extractDateIso(text, today);
+  if (extractedDate) hints.date = extractedDate;
+
+  return hints;
+}
+
+function addDaysIso(baseIso: string, days: number): string {
+  const ms = Date.parse(`${baseIso}T00:00:00Z`) + days * 86_400_000;
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+function extractDateIso(text: string, today: ClinicToday): string | null {
+  // Explicit YYYY-MM-DD
+  const isoMatch = text.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/);
+  if (isoMatch) return isoMatch[0];
+
+  // DD/MM/YYYY or DD-MM-YYYY
+  const dmyMatch = text.match(/\b(\d{1,2})[\/\-](\d{1,2})[\/\-](20\d{2})\b/);
+  if (dmyMatch) {
+    const [, dd, mm, yyyy] = dmyMatch;
+    return `${yyyy}-${mm.padStart(2, "0")}-${dd.padStart(2, "0")}`;
+  }
+
+  // "20 Disember" / "20 Dec 2026"
+  const monthRegex = new RegExp(`\\b(\\d{1,2})\\s+(${Object.keys(MONTHS_MAP).join("|")})(?:\\s+(20\\d{2}))?\\b`, "i");
+  const dmMatch = text.match(monthRegex);
+  if (dmMatch) {
+    const day = Number(dmMatch[1]);
+    const month = MONTHS_MAP[dmMatch[2].toLowerCase()];
+    const year = dmMatch[3] ? Number(dmMatch[3]) : Number(today.iso.slice(0, 4));
+    const candidate = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    return candidate;
+  }
+
+  // Relative Malay / English words
+  if (/\b(hari\s*ini|today)\b/i.test(text)) return today.iso;
+  if (/\b(esok|besok|tomorrow)\b/i.test(text)) return addDaysIso(today.iso, 1);
+  if (/\blusa\b/i.test(text)) return addDaysIso(today.iso, 2);
+
+  // Weekday names ("Isnin depan", "Sabtu ni", "Ahad ini")
+  const todayDow = new Date(`${today.iso}T00:00:00Z`).getUTCDay();
+  for (const w of WEEKDAY_ALIASES) {
+    if (w.re.test(text)) {
+      let delta = (w.day - todayDow + 7) % 7;
+      if (delta === 0) delta = 7;
+      return addDaysIso(today.iso, delta);
+    }
+  }
+  return null;
+}
