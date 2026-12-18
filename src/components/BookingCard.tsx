@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { CalendarPlus, Check, Copy } from "lucide-react";
 import type { BookingFields } from "@/lib/types";
 import { formatDateMs } from "@/lib/booking";
+import { useLanguage } from "@/lib/i18n/LanguageContext";
 import { CalendarIcon, CheckIcon } from "./Icons";
 
 type ConfirmedReceipt = {
@@ -21,9 +23,65 @@ type Props = {
 };
 
 export function BookingCard({ fields, idempotencyKey, bookingEnabled, onConfirmed, onEditRequest }: Props) {
+  const { lang } = useLanguage();
+  const isEn = lang === "en";
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<ConfirmedReceipt | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  function downloadIcs() {
+    if (!fields.date) return;
+    const ymd = fields.date.replace(/-/g, "");
+    const uid = `${idempotencyKey}@klinikvista.local`;
+    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+    const summary = `KlinikVista — ${fields.service ?? "Temu Janji"} (${fields.branch ?? ""})`;
+    const desc = `Nama: ${fields.name ?? ""}\\nTelefon: ${fields.phone ?? ""}\\nCawangan: ${fields.branch ?? ""}\\nServis: ${fields.service ?? ""}\\nStatus: Menunggu pengesahan staf klinik.`;
+    const ics = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//KlinikVista//Appointment//EN",
+      "BEGIN:VEVENT",
+      `UID:${uid}`,
+      `DTSTAMP:${stamp}`,
+      `DTSTART;VALUE=DATE:${ymd}`,
+      `SUMMARY:${summary}`,
+      `LOCATION:KlinikVista ${fields.branch ?? ""}`,
+      `DESCRIPTION:${desc}`,
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\r\n");
+
+    const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `KlinikVista-${ymd}.ics`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  async function copySummary() {
+    if (!receipt) return;
+    const text = [
+      "KlinikVista — Ringkasan Permintaan Temu Janji",
+      `Nama: ${fields.name}`,
+      `Telefon: ${fields.phone}`,
+      `Cawangan: ${fields.branch}`,
+      `Servis: ${fields.service}`,
+      `Tarikh: ${fields.date ? formatDateMs(fields.date) : "-"}`,
+      `Status: ${receipt.status} (Baris #${receipt.row})`,
+    ].join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Ignore clipboard failure in restricted contexts
+    }
+  }
 
   async function handleConfirm() {
     setSubmitting(true);
@@ -77,8 +135,22 @@ export function BookingCard({ fields, idempotencyKey, bookingEnabled, onConfirme
           <dd className="mono tabular">Temu Janji · Baris #{receipt.row}</dd>
         </dl>
         <p style={{ margin: 0, fontSize: 13.5, color: "var(--ok-ink)" }}>
-          Staf klinik akan menghubungi anda untuk pengesahan temu janji.
+          {isEn
+            ? "Clinic staff will contact you shortly to confirm your appointment."
+            : "Staf klinik akan menghubungi anda untuk pengesahan temu janji."}
         </p>
+
+        <div className="booking-actions" style={{ marginTop: 12 }}>
+          <button type="button" className="btn-secondary" style={{ fontSize: 12.5, padding: "7px 12px" }} onClick={downloadIcs}>
+            <CalendarPlus size={14} />
+            <span>{isEn ? "Add to Calendar (.ics)" : "Simpan ke Kalendar (.ics)"}</span>
+          </button>
+          <button type="button" className="btn-secondary" style={{ fontSize: 12.5, padding: "7px 12px" }} onClick={copySummary}>
+            {copied ? <Check size={14} /> : <Copy size={14} />}
+            <span>{copied ? (isEn ? "Copied!" : "Disalin!") : isEn ? "Copy Summary" : "Salin Ringkasan"}</span>
+          </button>
+        </div>
+
         {receipt.prepNote && (
           <div className="prep-note">
             <strong>Persediaan sebelum checkup (FAQ #{receipt.prepNote.id}):</strong> {receipt.prepNote.text}

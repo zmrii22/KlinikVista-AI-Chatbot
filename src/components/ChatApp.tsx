@@ -12,8 +12,13 @@ import {
   Percent,
   Phone,
   RefreshCw,
+  ThumbsDown,
+  ThumbsUp,
   X,
 } from "lucide-react";
+import { SERVICE_NAMES } from "@/config/clinic";
+import { branchesFromFaq } from "@/lib/booking";
+import { getClinicOpenStatus, getNextOpenDates } from "@/lib/clinic-status";
 import type {
   BookingFields,
   BookingState,
@@ -53,6 +58,7 @@ type FaqStatus = {
 };
 
 const PROMPT_ICONS = [CreditCard, Percent, Clock, Calendar];
+const SESSION_KEY = "klinikvista_chat_session_v1";
 
 function uid() {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -71,7 +77,15 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [draft, setDraft] = useState<BookingState | null>(null);
+  const [hydrated, setHydrated] = useState(false);
   const [openSource, setOpenSource] = useState<{ msgId: string; entry: FaqEntry } | null>(null);
+  const [feedbackMap, setFeedbackMap] = useState<Record<string, "up" | "down">>({});
+  const [openStatus, setOpenStatus] = useState(() => getClinicOpenStatus());
+
+  useEffect(() => {
+    const id = setInterval(() => setOpenStatus(getClinicOpenStatus()), 60_000);
+    return () => clearInterval(id);
+  }, []);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<"telemetry" | "faq">("telemetry");
@@ -116,7 +130,37 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
 
   useEffect(() => {
     loadFaq();
+    // Restore shared widget <-> full-screen conversation from sessionStorage
+    try {
+      const raw = window.sessionStorage.getItem(SESSION_KEY);
+      if (raw) {
+        const saved = JSON.parse(raw) as {
+          sessionId?: string;
+          messages?: Message[];
+          draft?: BookingState | null;
+        };
+        if (saved.sessionId) setSessionId(saved.sessionId);
+        if (Array.isArray(saved.messages)) setMessages(saved.messages);
+        if (saved.draft !== undefined) setDraft(saved.draft);
+      }
+    } catch {
+      // Ignore storage errors
+    } finally {
+      setHydrated(true);
+    }
   }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      window.sessionStorage.setItem(
+        SESSION_KEY,
+        JSON.stringify({ sessionId, messages: messages.slice(-30), draft }),
+      );
+    } catch {
+      // Ignore quota/storage errors
+    }
+  }, [hydrated, sessionId, messages, draft]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -195,8 +239,49 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
     setMessages([]);
     setDraft(null);
     setOpenSource(null);
-    setSessionId(uid());
+    setFeedbackMap({});
+    const nextId = uid();
+    setSessionId(nextId);
+    try {
+      window.sessionStorage.removeItem(SESSION_KEY);
+    } catch {}
     inputRef.current?.focus();
+  }
+
+  async function sendFeedback(msg: Message, rating: "up" | "down") {
+    if (feedbackMap[msg.id]) return;
+    setFeedbackMap((prev) => ({ ...prev, [msg.id]: rating }));
+    try {
+      await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sessionId,
+          rating,
+          model: msg.meta?.model ?? msg.meta?.guardrail ?? "-",
+          snippet: msg.text.slice(0, 140),
+        }),
+      });
+    } catch {
+      // Non-critical
+    }
+  }
+
+  // Compute 1-tap booking selector chips when a booking is in progress
+  const liveBranches = faq.entries.length ? branchesFromFaq(faq.entries) : ["Shah Alam", "Klang"];
+  let bookingChips: { label: string; value: string }[] = [];
+  if (draft && !draft.complete && !sending) {
+    const nextMissing = draft.missing[0];
+    if (nextMissing === "branch") {
+      bookingChips = liveBranches.map((b) => ({ label: b, value: b }));
+    } else if (nextMissing === "service") {
+      bookingChips = SERVICE_NAMES.map((s) => ({ label: s, value: s }));
+    } else if (nextMissing === "date") {
+      bookingChips = getNextOpenDates(3).map((d) => ({
+        label: lang === "en" ? d.labelEn : d.labelBm,
+        value: d.iso,
+      }));
+    }
   }
 
   const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant" && m.meta);
@@ -350,9 +435,12 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
 
           <div className="info-strip" aria-label="Clinic info">
             <div className="info-strip-left">
-              <span>{t.chatInfoLead}</span>
+              <span className={`open-pill ${openStatus.isOpen ? "open" : "closed"}`}>
+                <span className="open-pill-dot" aria-hidden="true" />
+                {lang === "en" ? openStatus.labelEn : openStatus.labelBm}
+              </span>
               <span aria-hidden="true">·</span>
-              <span>{t.chatInfoHours}</span>
+              <span>{t.chatInfoLead}</span>
             </div>
             <a href="tel:999" className="emergency-pill">
               <Phone size={12} />
@@ -436,25 +524,60 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
                     )}
                   </div>
 
-                  {m.sources && m.sources.length > 0 && (
-                    <div className="sources-row" aria-label="FAQ sources">
-                      {m.sources.map((src) => (
-                        <button
-                          key={src.id}
-                          type="button"
-                          className="source-chip tabular"
-                          onClick={() =>
-                            setOpenSource((curr) =>
-                              curr?.msgId === m.id && curr.entry.id === src.id
-                                ? null
-                                : { msgId: m.id, entry: src },
-                            )
-                          }
-                        >
-                          <SourceIcon />
-                          FAQ #{src.id} · {src.category}
-                        </button>
-                      ))}
+                  {m.role === "assistant" && (
+                    <div className="assistant-foot-row">
+                      {m.sources && m.sources.length > 0 && (
+                        <div className="sources-row" aria-label="FAQ sources">
+                          {m.sources.map((src) => (
+                            <button
+                              key={src.id}
+                              type="button"
+                              className="source-chip tabular"
+                              onClick={() =>
+                                setOpenSource((curr) =>
+                                  curr?.msgId === m.id && curr.entry.id === src.id
+                                    ? null
+                                    : { msgId: m.id, entry: src },
+                                )
+                              }
+                            >
+                              <SourceIcon />
+                              FAQ #{src.id} · {src.category}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {m.meta && (
+                        <div className="fb-row" aria-label="Feedback">
+                          {feedbackMap[m.id] ? (
+                            <span className="fb-thanks">
+                              {lang === "en" ? "Thanks for your feedback" : "Terima kasih"}
+                            </span>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                className="fb-btn"
+                                onClick={() => sendFeedback(m, "up")}
+                                title={lang === "en" ? "Helpful" : "Membantu"}
+                                aria-label="Helpful"
+                              >
+                                <ThumbsUp size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                className="fb-btn"
+                                onClick={() => sendFeedback(m, "down")}
+                                title={lang === "en" ? "Needs improvement" : "Perlu diperbaiki"}
+                                aria-label="Needs improvement"
+                              >
+                                <ThumbsDown size={13} />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -502,6 +625,24 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
                   </div>
                 </div>
               )}
+
+              {bookingChips.length > 0 && (
+                <div className="tap-chips" aria-label={lang === "en" ? "Quick select" : "Pilihan pantas"}>
+                  <span className="tap-chips-label">
+                    {lang === "en" ? "Tap to choose:" : "Tekan untuk pilih:"}
+                  </span>
+                  {bookingChips.map((chip) => (
+                    <button
+                      key={chip.value}
+                      type="button"
+                      className="tap-chip"
+                      onClick={() => sendMessage(chip.value)}
+                    >
+                      {chip.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
@@ -525,6 +666,9 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
                 isLoading={sending}
                 placeholder={t.inputPlaceholder}
                 sendLabel={lang === "en" ? "Send message" : "Hantar mesej"}
+                voiceLang={lang === "en" ? "en-US" : "ms-MY"}
+                voiceLabel={lang === "en" ? "Voice input" : "Input suara"}
+                listeningLabel={lang === "en" ? "Listening…" : "Sedang mendengar…"}
                 textareaRef={inputRef}
               />
             </div>

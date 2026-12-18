@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  calculateCancellationFee,
   emptyFields,
   evaluateBooking,
   extractBookingHints,
@@ -73,5 +74,18 @@ describe("Booking validation", () => {
 
     const h3 = extractBookingHints("nak esok", today);
     expect(h3.date).toBe("2026-12-18");
+  });
+
+  it("calculates cancellation fee accurately around the 24-hour boundary", () => {
+    const now = new Date("2026-12-18T11:00:00+08:00");
+    // 10 hours away -> RM20 late fee
+    const late = calculateCancellationFee("2026-12-18", "21:00", now);
+    expect(late.isLate).toBe(true);
+    expect(late.feeRm).toBe(20);
+
+    // 46 hours away -> RM0 free
+    const early = calculateCancellationFee("2026-12-20", "09:00", now);
+    expect(early.isLate).toBe(false);
+    expect(early.feeRm).toBe(0);
   });
 });

@@ -313,3 +313,18 @@ function extractDateIso(text: string, today: ClinicToday): string | null {
   }
   return null;
 }
+
+/**
+ * Calculates whether the RM20 late cancellation/reschedule fee (FAQ #11) applies
+ * based on whether the appointment is less than 24 hours away in clinic time.
+ */
+export function calculateCancellationFee(
+  appointmentIso: string,
+  appointmentTime = "09:00",
+  now = new Date(),
+): { hoursRemaining: number; feeRm: number; isLate: boolean } {
+  const apptMs = Date.parse(`${appointmentIso}T${appointmentTime}:00+08:00`);
+  const hoursRemaining = Math.round(((apptMs - now.getTime()) / 3_600_000) * 10) / 10;
+  const isLate = hoursRemaining < 24;
+  return { hoursRemaining, feeRm: isLate ? 20 : 0, isLate };
+}

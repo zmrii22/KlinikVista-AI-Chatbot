@@ -32,6 +32,13 @@ export type LogRow = {
   question: string;
 };
 
+export type FeedbackRow = {
+  session: string;
+  rating: "up" | "down";
+  model: string;
+  snippet: string;
+};
+
 const TIMEOUT_MS = 12_000;
 
 let cache: { snapshot: FaqSnapshot; expires: number } | null = null;
@@ -57,6 +64,11 @@ export async function appendBooking(row: BookingRow): Promise<{ row: number; sav
 export async function appendLog(row: LogRow): Promise<void> {
   if (!bridgeConfigured()) return;
   await callBridge({ action: "log", ...row });
+}
+
+export async function appendFeedback(row: FeedbackRow): Promise<void> {
+  if (!bridgeConfigured()) return;
+  await callBridge({ action: "feedback", ...row });
 }
 
 export class SheetError extends Error {}
