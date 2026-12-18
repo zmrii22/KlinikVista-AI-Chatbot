@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Source_Sans_3, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
+import "./site.css";
 
 const sans = Source_Sans_3({
   subsets: ["latin"],
