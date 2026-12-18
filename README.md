@@ -76,8 +76,10 @@ Ujian unit tambahan (`pnpm test`): **29/29 lulus** (guardrails bahasa pasar/baku
 4. **Automasi & Analitik Langsung Google Sheets (`apps-script/Code.gs`):**
    - **Tab `Dashboard` KPI Langsung (`setupAnalyticsDashboard`):** Formula dinamik (`COUNTA`, `COUNTIF`, `COUNTIFS`, `AVERAGEIFS`) bersama **Carta Pai (Cawangan)**, **Carta Bar (Servis)**, **Anggaran Hasil (RM)**, *dropdown* status di `Temu Janji`, purata latensi AI, sekatan keselamatan 999/ubat, jurang FAQ dan kepuasan pesakit (`👍 %`) terus di dalam Google Sheets / Excel.
    - **Permohonan Tukar Tarikh / Batal Selamat (`Kod Rujukan` + Semakan Staf):** Setiap tempahan menerima `Kod Rujukan` unik (`KV-XXXXXX`). Untuk memohon tukar tarikh atau batal, pesakit wajib memasukkan **kedua-dua Nombor Telefon + Kod Rujukan** — status ditandakan `Mohon batal / tukar — semakan staf` dan e-mel dihantar kepada staf (elak risiko pembatalan tanpa izin/IDOR).
-   - **E-mel HTML Berjenama KlinikVista** (Visi, Misi, Kod Rujukan, jadual pesakit, butang pintasan *Sahkan di Google Sheet* / *Tukar Tarikh & Batal* / *Hubungi Pesakit*) serta sokongan pelbagai penerima e-mel & Telegram.
-   - **Menu Khas `KlinikVista` dalam Google Sheets** (*Bina Dashboard KPI*, *Sahkan Semua Menunggu* dalam 1 klik, *Ringkasan Pagi 8:30 PG*, auto-cap masa `onEdit`, dan tab `Cadangan FAQ`).
+   - **E-mel HTML Berjenama KlinikVista (Staf & Pesakit):**
+     - **Staf/Klinik (`notifyStaffNewBooking`):** Notifikasi tempahan baharu lengkap dengan Visi/Misi, Kod Rujukan, jadual pesakit, butang pintasan *Sahkan di Google Sheet* / *Tukar Tarikh & Batal* / *Hubungi Pesakit*, serta sokongan pelbagai penerima e-mel & Telegram.
+     - **Resit Pesakit Pilihan (`notifyPatientReceipt`):** Pesakit boleh memasukkan e-mel secara pilihan pada Kad Pengesahan untuk menerima salinan resit rasmi lengkap dengan **Kod Rujukan (`KV-XXXXXX`)**, peringatan **puasa 8 jam (FAQ #12)** automatik jika menempah *Medical checkup asas*, dan pautan pantas *Tukar Tarikh / Batal* — diasingkan dalam blok `try/catch` tersendiri supaya tidak saling mengganggu.
+   - **Menu Khas `KlinikVista` dalam Google Sheets** (*Bina Dashboard KPI*, *Sahkan Semua Menunggu* dalam 1 klik, *Ringkasan Pagi 8:30 PG*, *Uji E-mel Staf & Pesakit*, auto-cap masa `onEdit`, dan tab `Cadangan FAQ`).
 5. **Pengalaman Pesakit Pantas:** Harga *"Bermula RM…"* disegerakkan terus pada kad servis, input suara percuma (`ms-MY` / `en-US` melalui Web Speech API), cip pilihan 1-tekan (*Cawangan / Servis / Tarikh*), memori sesi berterusan antara widget dan `/chat` (`sessionStorage`), muat turun **Kalendar (`.ics`)** & salin ringkasan pada resit, maklum balas `👍/👎`, dan panel **Inspector** langsung.
 
 ---
@@ -86,7 +88,7 @@ Ujian unit tambahan (`pnpm test`): **29/29 lulus** (guardrails bahasa pasar/baku
 
 Secara jujur, beberapa perkara berikut berada di luar skop penilaian ini dan diperlukan sebelum penggunaan klinikal sebenar:
 
-- **Pembatalan / Tukar Tarikh Selamat (Kod Rujukan / OTP):** Pesakit tidak dibenarkan membatalkan tempahan orang lain dengan nombor telefon semata-mata (elak risiko IDOR/privasi); dalam produksi ia perlu menggunakan Kod Rujukan unik + pengesahan OTP atau pautan bertandatangan (*signed magic link*) serta semakan staf.
+- **Pengesahan OTP SMS / WhatsApp untuk Pembatalan Automatik:** Sistem kini sudah dilindungi dengan gabungan **Nombor Telefon + Kod Rujukan (`KV-XXXXXX`) + Semakan Staf**; untuk pembatalan automatik tanpa campur tangan staf dalam produksi, pengesahan OTP SMS atau *signed magic link* diperlukan.
 - **Integrasi Kalendar Slot Doktor Sebenar & Pengesahan Identiti Staf (SSO/Auth):** Sistem menyekat hari Ahad dan cuti umum, tetapi belum menyemak jadual slot doktor sebenar untuk mengelakkan pertindihan masa.
 - **Pematuhan PDPA & Penyulitan Data:** Data pesakit sebenar perlu disimpan dalam pangkalan data disulitkan dengan kawalan akses berasaskan peranan, polisi pengekalan data, dan persetujuan PDPA — bukan Google Sheet biasa.
 - **Saluran WhatsApp Business API:** Notifikasi staf kini dihantar melalui e-mel HTML & Telegram; notifikasi WhatsApp automatik terus kepada pesakit memerlukan akaun WhatsApp Business API berbayar.
@@ -105,7 +107,7 @@ klinikvista/
 │   └── INTERVIEW_CHEATSHEET.md  # Panduan ubah suai pantas semasa temu duga akhir
 ├── scripts/
 │   ├── check-secrets.mjs        # Pengimbas kebocoran API key sebelum push
-│   └── eval.ts                  # 10 kes ujian automatik hujung-ke-hujung
+│   └── eval.ts                  # 12 kes ujian automatik hujung-ke-hujung (termasuk bahasa pasar)
 ├── src/
 │   ├── app/
 │   │   ├── api/
@@ -132,7 +134,7 @@ klinikvista/
 │       ├── guardrails.ts        # Keselamatan Lapisan-1 (999 & nasihat perubatan)
 │       ├── rate-limit.ts        # Had kadar per-IP
 │       └── types.ts             # Jenis TypeScript dikongsi
-└── tests/                       # 24 ujian unit Vitest
+└── tests/                       # 29 ujian unit Vitest
 ```
 
 ---
@@ -142,10 +144,10 @@ klinikvista/
 ```bash
 pnpm install
 cp .env.example .env.local   # Isi GEMINI_API_KEY, SHEET_BRIDGE_URL, SHEET_BRIDGE_TOKEN
-pnpm test                    # 24 ujian unit
+pnpm test                    # 29 ujian unit
 pnpm check:secrets           # Pastikan tiada API key dalam kod
 pnpm dev                     # http://localhost:3000
-pnpm eval                    # Jalankan 10 kes evaluasi automatik
+pnpm eval                    # Jalankan 12 kes evaluasi automatik
 ```
 
 ### Sambungan Google Sheet (2 minit)

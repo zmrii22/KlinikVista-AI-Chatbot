@@ -55,7 +55,17 @@ export async function getFaq(): Promise<FaqSnapshot> {
   return snapshot;
 }
 
-export async function appendBooking(row: BookingRow): Promise<{ row: number; savedAt: string; status: string; refCode: string }> {
+export async function appendBooking(
+  row: BookingRow,
+): Promise<{
+  row: number;
+  savedAt: string;
+  status: string;
+  refCode: string;
+  staffEmailSent?: boolean;
+  patientEmailSent?: boolean;
+  emailWarning?: string;
+}> {
   if (!bridgeConfigured()) {
     throw new SheetError("Bookings need the Apps Script bridge (SHEET_BRIDGE_URL is not set).");
   }
@@ -65,6 +75,9 @@ export async function appendBooking(row: BookingRow): Promise<{ row: number; sav
     savedAt: String(res.savedAt),
     status: String(res.status),
     refCode: String(res.refCode ?? `KV-${String(res.row).padStart(4, "0")}`),
+    staffEmailSent: typeof res.staffEmailSent === "boolean" ? res.staffEmailSent : undefined,
+    patientEmailSent: typeof res.patientEmailSent === "boolean" ? res.patientEmailSent : undefined,
+    emailWarning: typeof res.emailWarning === "string" && res.emailWarning ? res.emailWarning : undefined,
   };
 }
 

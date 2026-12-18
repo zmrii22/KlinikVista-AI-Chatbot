@@ -13,6 +13,9 @@ type ConfirmedReceipt = {
   status: string;
   refCode: string;
   prepNote?: { id: number; text: string } | null;
+  patientEmail?: string;
+  patientEmailSent?: boolean;
+  emailWarning?: string;
 };
 
 type Props = {
@@ -110,6 +113,9 @@ export function BookingCard({ fields, idempotencyKey, bookingEnabled, onConfirme
         status: data.status,
         refCode: data.refCode || `KV-${String(data.row).padStart(4, "0")}`,
         prepNote: data.prepNote ?? null,
+        patientEmail: patientEmail.trim() || undefined,
+        patientEmailSent: Boolean(data.patientEmailSent),
+        emailWarning: typeof data.emailWarning === "string" ? data.emailWarning : undefined,
       };
       setReceipt(next);
       onConfirmed(next);
@@ -151,6 +157,25 @@ export function BookingCard({ fields, idempotencyKey, bookingEnabled, onConfirme
             ? "Save your Reference Code if you need to request a date change or cancellation. Clinic staff will contact you to confirm."
             : "Simpan Kod Rujukan ini jika anda perlu memohon tukar tarikh atau pembatalan. Staf klinik akan menghubungi anda untuk pengesahan."}
         </p>
+
+        {receipt.patientEmail && (
+          <p
+            style={{
+              margin: "8px 0 0",
+              fontSize: 12.5,
+              color: receipt.patientEmailSent ? "var(--ok-ink)" : "#92400E",
+              fontWeight: 500,
+            }}
+          >
+            {receipt.patientEmailSent
+              ? isEn
+                ? `✓ Receipt & Ref Code emailed to ${receipt.patientEmail}`
+                : `✓ Salinan resit & Kod Rujukan telah dihantar ke ${receipt.patientEmail}`
+              : isEn
+                ? `Note: Booking is saved, but receipt email could not be sent to ${receipt.patientEmail} (check Apps Script deployment).`
+                : `Nota: Tempahan telah disimpan, tetapi e-mel resit belum dapat dihantar ke ${receipt.patientEmail} (sila pastikan Apps Script telah di-deploy ke versi terkini).`}
+          </p>
+        )}
 
         <div className="booking-actions" style={{ marginTop: 12 }}>
           <button type="button" className="btn-secondary" style={{ fontSize: 12.5, padding: "7px 12px" }} onClick={downloadIcs}>

@@ -31,6 +31,7 @@ function onOpen() {
     .addSeparator()
     .addItem("Sahkan Semua Temu Janji Menunggu", "menuBulkConfirmPending")
     .addItem("Hantar Ringkasan Pagi Sekarang", "sendDailyDigest")
+    .addItem("Uji E-mel Staf & Pesakit", "testEmailNotifications")
     .addItem("Aktifkan Jadual Automatik 8:30 PG", "installTriggers")
     .addToUi();
 }
@@ -139,27 +140,52 @@ function handleBooking(p) {
     ]);
 
     var rowNum = sheet.getLastRow();
-    var result = { ok: true, row: rowNum, savedAt: now, status: status, refCode: refCode };
-    if (idemKey) cache.put(idemKey, JSON.stringify(result), 600);
+    var bookingInfo = {
+      row: rowNum,
+      refCode: refCode,
+      savedAt: now,
+      name: String(p.name || ""),
+      phone: String(p.phone || ""),
+      branch: String(p.branch || ""),
+      service: String(p.service || ""),
+      date: String(p.date || ""),
+      patientEmail: String(p.patientEmail || "").trim(),
+      prepNoteText: String(p.prepNoteText || "").trim(),
+    };
+
+    var staffEmailSent = false;
+    var patientEmailSent = false;
+    var emailWarnings = [];
 
     try {
-      var bookingInfo = {
-        row: rowNum,
-        refCode: refCode,
-        savedAt: now,
-        name: String(p.name || ""),
-        phone: String(p.phone || ""),
-        branch: String(p.branch || ""),
-        service: String(p.service || ""),
-        date: String(p.date || ""),
-        patientEmail: String(p.patientEmail || "").trim(),
-        prepNoteText: String(p.prepNoteText || "").trim(),
-      };
-      notifyStaffNewBooking(bookingInfo);
-      if (bookingInfo.patientEmail) {
-        notifyPatientReceipt(bookingInfo);
+      staffEmailSent = notifyStaffNewBooking(bookingInfo);
+    } catch (e1) {
+      var msg1 = "staff_email: " + String(e1 && e1.message ? e1.message : e1);
+      Logger.log(msg1);
+      emailWarnings.push(msg1);
+    }
+
+    if (bookingInfo.patientEmail) {
+      try {
+        patientEmailSent = notifyPatientReceipt(bookingInfo);
+      } catch (e2) {
+        var msg2 = "patient_email: " + String(e2 && e2.message ? e2.message : e2);
+        Logger.log(msg2);
+        emailWarnings.push(msg2);
       }
-    } catch (_) {}
+    }
+
+    var result = {
+      ok: true,
+      row: rowNum,
+      savedAt: now,
+      status: status,
+      refCode: refCode,
+      staffEmailSent: staffEmailSent,
+      patientEmailSent: patientEmailSent,
+      emailWarning: emailWarnings.length ? emailWarnings.join(" | ") : "",
+    };
+    if (idemKey) cache.put(idemKey, JSON.stringify(result), 600);
 
     return jsonOut(result);
   } finally {
@@ -544,9 +570,22 @@ function clinicEmailFooterHtml() {
   );
 }
 
+function cleanEmailList(raw) {
+  return String(raw || "")
+    .replace(/;/g, ",")
+    .split(",")
+    .map(function (s) {
+      return s.trim();
+    })
+    .filter(function (s) {
+      return s.indexOf("@") !== -1;
+    })
+    .join(",");
+}
+
 function notifyStaffNewBooking(b) {
   var props = PropertiesService.getScriptProperties();
-  var email = props.getProperty("STAFF_EMAIL");
+  var email = cleanEmailList(props.getProperty("STAFF_EMAIL"));
   var tgToken = props.getProperty("TELEGRAM_BOT_TOKEN");
   var tgChat = props.getProperty("TELEGRAM_CHAT_ID");
   var appUrl = (props.getProperty("APP_URL") || DEFAULT_APP_URL).replace(/\/$/, "");
@@ -595,13 +634,16 @@ function notifyStaffNewBooking(b) {
     '  </div>' +
     '</div>';
 
+  var sent = false;
   if (email) {
     MailApp.sendEmail({
       to: email,
+      name: "KlinikVista",
       subject: "[KlinikVista] Temu Janji Baharu [" + b.refCode + "] — " + b.name + " (" + b.branch + ")",
       body: plainText,
       htmlBody: htmlBody,
     });
+    sent = true;
   }
 
   if (tgToken && tgChat) {
@@ -612,6 +654,7 @@ function notifyStaffNewBooking(b) {
       muteHttpExceptions: true,
     });
   }
+  return sent;
 }
 
 /** Sends a branded receipt email to the patient when they provide an optional email address */
@@ -669,16 +712,60 @@ function notifyPatientReceipt(b) {
     '  </div>' +
     '</div>';
 
-  MailApp.sendEmail({
-    to: b.patientEmail,
+  var toEmail = cleanEmailList(b.patientEmail);
+  if (!toEmail) return false;
+  var staffReply = cleanEmailList(props.getProperty("STAFF_EMAIL")).split(",")[0] || "";
+  var mailOpts = {
+    to: toEmail,
+    name: "KlinikVista",
     subject: "[KlinikVista] Resit Permintaan Temu Janji [" + b.refCode + "] — " + b.date,
     body: plain,
     htmlBody: html,
-  });
+  };
+  if (staffReply) mailOpts.replyTo = staffReply;
+  MailApp.sendEmail(mailOpts);
+  return true;
+}
+
+/** 1-click diagnostic test from Apps Script or Google Sheets menu (KlinikVista > Uji E-mel Staf & Pesakit) */
+function testEmailNotifications() {
+  var quota = MailApp.getRemainingDailyQuota();
+  var staffEmail = cleanEmailList(PropertiesService.getScriptProperties().getProperty("STAFF_EMAIL"));
+  var activeUser = "";
+  try {
+    activeUser = Session.getActiveUser().getEmail() || "";
+  } catch (_) {}
+  var target = staffEmail ? staffEmail.split(",")[0] : activeUser;
+  if (!target) {
+    throw new Error("Tiada STAFF_EMAIL ditetapkan di Project Settings > Script Properties.");
+  }
+  var sample = {
+    row: 99,
+    refCode: "KV-TEST01",
+    savedAt: Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd HH:mm:ss"),
+    name: "Ujian Pesakit KlinikVista",
+    phone: "012-3456789",
+    branch: "Shah Alam",
+    service: "Medical checkup asas",
+    date: Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd"),
+    patientEmail: target,
+    prepNoteText: "Perlu berpuasa 8 jam. Air kosong dibenarkan.",
+  };
+  var okStaff = notifyStaffNewBooking(sample);
+  var okPatient = notifyPatientReceipt(sample);
+  var summary =
+    "Ujian E-mel Selesai!\n" +
+    "Staf (" + (staffEmail || "tidak ditetapkan") + "): " + (okStaff ? "BERJAYA" : "TIDAK DIHANTAR") + "\n" +
+    "Resit Pesakit (" + target + "): " + (okPatient ? "BERJAYA" : "GAGAL") + "\n" +
+    "Baki kuota MailApp hari ini: " + quota;
+  Logger.log(summary);
+  try {
+    SpreadsheetApp.getUi().alert(summary);
+  } catch (_) {}
 }
 
 function notifyStaffChangeRequest(c) {
-  var email = PropertiesService.getScriptProperties().getProperty("STAFF_EMAIL");
+  var email = cleanEmailList(PropertiesService.getScriptProperties().getProperty("STAFF_EMAIL"));
   if (!email) return;
   var sheetUrl = SpreadsheetApp.getActiveSpreadsheet().getUrl();
   var actionLabel = c.op === "reschedule" ? "Mohon Tukar Tarikh ke " + c.newDate : "Mohon Pembatalan";
@@ -715,6 +802,7 @@ function notifyStaffChangeRequest(c) {
 
   MailApp.sendEmail({
     to: email,
+    name: "KlinikVista",
     subject: "[KlinikVista] Semakan Staf: " + actionLabel + " [" + c.refCode + "]",
     body: plain,
     htmlBody: html,
@@ -732,7 +820,7 @@ function onEdit(e) {
 }
 
 function sendDailyDigest() {
-  var email = PropertiesService.getScriptProperties().getProperty("STAFF_EMAIL");
+  var email = cleanEmailList(PropertiesService.getScriptProperties().getProperty("STAFF_EMAIL"));
   if (!email) return;
 
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -773,6 +861,7 @@ function sendDailyDigest() {
 
   MailApp.sendEmail({
     to: email,
+    name: "KlinikVista",
     subject: "[KlinikVista] Ringkasan Pagi — " + today + " (" + pendingRows.length + " perlu tindakan)",
     body: body,
   });

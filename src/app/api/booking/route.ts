@@ -41,7 +41,11 @@ export async function POST(req: Request) {
 
   const parsed = BookingSubmitSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: "Sila lengkapkan semua maklumat temu janji." }, { status: 400 });
+    const emailIssue = parsed.error.issues.find((i) => i.path.includes("patientEmail"));
+    return NextResponse.json(
+      { error: emailIssue ? emailIssue.message : "Sila lengkapkan semua maklumat temu janji." },
+      { status: 400 },
+    );
   }
 
   let liveFaq: { id: number; question: string; answer: string }[] = [];
