@@ -8,15 +8,20 @@ import { motion } from "framer-motion";
 
 const cn = (...classes: (string | undefined | null | false)[]) => classes.filter(Boolean).join(" ");
 
+type BrowserSpeechResult = ArrayLike<{ transcript: string }> & { isFinal?: boolean };
+
 type BrowserSpeechRecognition = {
   lang: string;
   interimResults: boolean;
   continuous: boolean;
-  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: (() => void) | null;
+  maxAlternatives?: number;
+  onstart?: (() => void) | null;
+  onresult: ((e: { results: ArrayLike<BrowserSpeechResult> }) => void) | null;
+  onerror: ((e: { error?: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
+  abort?: () => void;
 };
 
 /* ---------- Frosted Light-Mode Clinical Prompt Input Box (with Free Web Speech Voice) ---------- */
@@ -55,9 +60,12 @@ export const PromptInputBox = React.forwardRef<HTMLDivElement, PromptInputBoxPro
     const [internal, setInternal] = React.useState(value ?? "");
     const [voiceSupported, setVoiceSupported] = React.useState(false);
     const [listening, setListening] = React.useState(false);
+    const [voiceHint, setVoiceHint] = React.useState<string | null>(null);
     const recognitionRef = React.useRef<BrowserSpeechRecognition | null>(null);
+    const baseTextRef = React.useRef("");
     const localRef = React.useRef<HTMLTextAreaElement | null>(null);
     const taRef = externalRef ?? localRef;
+    const isEn = voiceLang.startsWith("en");
 
     const current = value !== undefined ? value : internal;
     const setCurrent = React.useCallback(
@@ -75,10 +83,17 @@ export const PromptInputBox = React.forwardRef<HTMLDivElement, PromptInputBoxPro
       setVoiceSupported(Boolean(SR));
       return () => {
         try {
+          recognitionRef.current?.abort?.();
           recognitionRef.current?.stop();
         } catch {}
       };
     }, []);
+
+    React.useEffect(() => {
+      if (!voiceHint) return;
+      const t = window.setTimeout(() => setVoiceHint(null), 4500);
+      return () => window.clearTimeout(t);
+    }, [voiceHint]);
 
     React.useEffect(() => {
       const el = taRef.current;
@@ -89,40 +104,135 @@ export const PromptInputBox = React.forwardRef<HTMLDivElement, PromptInputBoxPro
       el.style.overflowY = el.scrollHeight > 128 ? "auto" : "hidden";
     }, [current, taRef]);
 
+    const stopVoice = React.useCallback(() => {
+      try {
+        recognitionRef.current?.stop();
+      } catch {}
+      recognitionRef.current = null;
+      setListening(false);
+    }, []);
+
+    const startVoice = React.useCallback(
+      (langCode: string, allowFallback: boolean) => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+        if (!SR) {
+          setVoiceHint(
+            isEn
+              ? "Voice input is not supported in this browser. Try Chrome, Edge, or Safari."
+              : "Input suara tidak disokong pada pelayar ini. Cuba guna Chrome, Edge atau Safari.",
+          );
+          return;
+        }
+
+        // Cleanly abort any stale session before starting a new one
+        if (recognitionRef.current) {
+          try {
+            recognitionRef.current.abort?.();
+          } catch {}
+          recognitionRef.current = null;
+        }
+
+        setVoiceHint(null);
+        baseTextRef.current = current.trim();
+
+        try {
+          const rec: BrowserSpeechRecognition = new SR();
+          rec.lang = langCode;
+          rec.interimResults = true;
+          rec.continuous = false;
+          rec.maxAlternatives = 1;
+
+          rec.onstart = () => {
+            setListening(true);
+          };
+
+          rec.onresult = (e) => {
+            const finals: string[] = [];
+            const interims: string[] = [];
+            for (let i = 0; i < e.results.length; i++) {
+              const res = e.results[i];
+              const chunk = (res[0]?.transcript ?? "").trim();
+              if (!chunk) continue;
+              if (res.isFinal) finals.push(chunk);
+              else interims.push(chunk);
+            }
+            const spoken = [...finals, ...interims].join(" ").replace(/\s+/g, " ").trim();
+            if (spoken) {
+              const combined = baseTextRef.current ? `${baseTextRef.current} ${spoken}` : spoken;
+              setCurrent(combined);
+            }
+          };
+
+          rec.onerror = (ev) => {
+            const code = ev?.error || "unknown";
+            if (code === "language-not-supported" && allowFallback) {
+              recognitionRef.current = null;
+              startVoice("en-US", false);
+              return;
+            }
+            setListening(false);
+            recognitionRef.current = null;
+            if (code === "aborted") return;
+            if (code === "not-allowed" || code === "service-not-allowed") {
+              setVoiceHint(
+                isEn
+                  ? "Microphone permission denied. Please allow microphone access in your browser."
+                  : "Izin mikrofon ditolak. Sila benarkan akses mikrofon pada pelayar anda.",
+              );
+            } else if (code === "no-speech") {
+              setVoiceHint(
+                isEn
+                  ? "No speech detected. Tap the mic and speak closer to your device."
+                  : "Tiada suara dikesan. Tekan mikrofon semula dan bercakap dengan jelas.",
+              );
+            } else if (code === "audio-capture") {
+              setVoiceHint(
+                isEn ? "No microphone found on this device." : "Tiada mikrofon dikesan pada peranti ini.",
+              );
+            } else if (code === "network") {
+              setVoiceHint(
+                isEn
+                  ? "Voice service needs an active internet connection."
+                  : "Perkhidmatan suara memerlukan sambungan internet yang stabil.",
+              );
+            } else {
+              setVoiceHint(
+                isEn
+                  ? "Could not capture voice right now. Please try again or type instead."
+                  : "Suara tidak dapat dirakam buat masa ini. Cuba lagi atau taip mesej anda.",
+              );
+            }
+          };
+
+          rec.onend = () => {
+            setListening(false);
+            recognitionRef.current = null;
+            taRef.current?.focus();
+          };
+
+          recognitionRef.current = rec;
+          setListening(true);
+          rec.start();
+        } catch {
+          setListening(false);
+          recognitionRef.current = null;
+          setVoiceHint(
+            isEn
+              ? "Unable to start microphone. Please check browser permissions."
+              : "Gagal memulakan mikrofon. Sila semak kebenaran mikrofon pelayar.",
+          );
+        }
+      },
+      [current, isEn, setCurrent, taRef],
+    );
+
     const toggleVoice = () => {
       if (listening) {
-        try {
-          recognitionRef.current?.stop();
-        } catch {}
-        setListening(false);
+        stopVoice();
         return;
       }
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-      if (!SR) return;
-      try {
-        const rec: BrowserSpeechRecognition = new SR();
-        rec.lang = voiceLang;
-        rec.interimResults = true;
-        rec.continuous = false;
-        const prefix = current.trim() ? `${current.trim()} ` : "";
-        rec.onresult = (e) => {
-          const transcript = Array.from({ length: e.results.length }, (_, i) => e.results[i][0]?.transcript ?? "")
-            .join("")
-            .trim();
-          if (transcript) setCurrent(`${prefix}${transcript}`);
-        };
-        rec.onerror = () => setListening(false);
-        rec.onend = () => {
-          setListening(false);
-          taRef.current?.focus();
-        };
-        recognitionRef.current = rec;
-        setListening(true);
-        rec.start();
-      } catch {
-        setListening(false);
-      }
+      startVoice(voiceLang, true);
     };
 
     const handleSubmit = () => {
@@ -153,7 +263,24 @@ export const PromptInputBox = React.forwardRef<HTMLDivElement, PromptInputBoxPro
 
     return (
       <TooltipPrimitive.Provider delayDuration={300}>
-        <div ref={ref} className={cn("kv-prompt-box", listening && "kv-prompt-listening", className)}>
+        <div className="kv-prompt-stack">
+          {(listening || voiceHint) && (
+            <div className={cn("kv-voice-bar", listening ? "listening" : "error")} role="status" aria-live="polite">
+              {listening ? (
+                <>
+                  <span className="kv-voice-dot" aria-hidden="true" />
+                  <span>
+                    {isEn
+                      ? "Listening (EN)… Speak now, then tap mic to stop."
+                      : "Sedang mendengar (BM)… Bercakap sekarang, tekan mikrofon untuk berhenti."}
+                  </span>
+                </>
+              ) : (
+                <span>{voiceHint}</span>
+              )}
+            </div>
+          )}
+          <div ref={ref} className={cn("kv-prompt-box", listening && "kv-prompt-listening", className)}>
           <textarea
             ref={taRef}
             className="kv-prompt-textarea"
@@ -215,6 +342,7 @@ export const PromptInputBox = React.forwardRef<HTMLDivElement, PromptInputBoxPro
               </TooltipPrimitive.Portal>
             </TooltipPrimitive.Root>
           </div>
+        </div>
         </div>
       </TooltipPrimitive.Provider>
     );

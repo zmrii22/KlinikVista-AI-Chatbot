@@ -855,17 +855,62 @@
   .gl-wrap {
     padding: 0 16px;
   }
+  .gl-nav-inner {
+    height: 58px;
+    gap: 8px;
+  }
+  .gl-logo {
+    font-size: 16px;
+    gap: 8px;
+  }
+  .gl-nav-right {
+    gap: 8px;
+  }
+  .gl-btn-sm {
+    height: 36px;
+    padding: 0 13px;
+    font-size: 13px;
+  }
+  .gl-hero {
+    padding: 28px 0 18px;
+  }
+  .gl-hero-title {
+    font-size: 32px;
+    line-height: 1.12;
+  }
+  .gl-hero-sub {
+    font-size: 15px;
+  }
+  .gl-hero-actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .gl-hero-actions .gl-btn,
+  .gl-hero-actions .gl-btn-glass {
+    width: 100%;
+    height: 48px;
+  }
+  .gl-trust-row {
+    gap: 8px 14px;
+    font-size: 12.5px;
+  }
   .gl-info-grid {
     grid-template-columns: 1fr;
+    gap: 12px;
   }
   .gl-svc-card {
     flex-direction: column;
     align-items: stretch;
+    padding: 18px;
   }
   .gl-svc-thumb {
     flex-basis: auto;
     width: 100%;
     aspect-ratio: 16 / 10;
+  }
+  .gl-branch-card {
+    padding: 16px;
   }
   .gl-float-card {
     position: relative;
@@ -880,12 +925,24 @@
   .gl-lang {
     display: none;
   }
+  .gl-fab {
+    right: 16px;
+    bottom: max(16px, env(safe-area-inset-bottom));
+    padding: 11px 16px;
+    font-size: 13.5px;
+  }
+  .gl-footer {
+    padding: 24px 0 84px;
+    font-size: 12.5px;
+  }
   .widget-frame {
-    right: 8px;
-    bottom: 8px;
-    width: calc(100vw - 16px);
-    height: calc(100dvh - 16px);
-    border-radius: 18px;
+    inset: 0;
+    right: 0;
+    bottom: 0;
+    width: 100vw;
+    height: 100dvh;
+    border-radius: 0;
+    border: 0;
   }
 }
 
