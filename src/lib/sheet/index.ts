@@ -53,12 +53,36 @@ export async function getFaq(): Promise<FaqSnapshot> {
   return snapshot;
 }
 
-export async function appendBooking(row: BookingRow): Promise<{ row: number; savedAt: string; status: string }> {
+export async function appendBooking(row: BookingRow): Promise<{ row: number; savedAt: string; status: string; refCode: string }> {
   if (!bridgeConfigured()) {
     throw new SheetError("Bookings need the Apps Script bridge (SHEET_BRIDGE_URL is not set).");
   }
   const res = await callBridge({ action: "booking", ...row });
-  return { row: Number(res.row), savedAt: String(res.savedAt), status: String(res.status) };
+  return {
+    row: Number(res.row),
+    savedAt: String(res.savedAt),
+    status: String(res.status),
+    refCode: String(res.refCode ?? `KV-${String(res.row).padStart(4, "0")}`),
+  };
+}
+
+export async function requestBookingChange(input: {
+  phone: string;
+  refCode: string;
+  op: "cancel" | "reschedule";
+  newDate?: string;
+  feeRm?: number;
+}): Promise<{ row: number; refCode: string; currentDate: string; status: string }> {
+  if (!bridgeConfigured()) {
+    throw new SheetError("Apps Script bridge belum dikonfigurasi.");
+  }
+  const res = await callBridge({ action: "request_change", ...input });
+  return {
+    row: Number(res.row),
+    refCode: String(res.refCode),
+    currentDate: String(res.currentDate ?? ""),
+    status: String(res.status),
+  };
 }
 
 export async function appendLog(row: LogRow): Promise<void> {

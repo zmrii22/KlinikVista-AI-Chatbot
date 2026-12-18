@@ -82,11 +82,11 @@ export function getNextOpenDates(count = 3, now = new Date()): { iso: string; la
   const baseMs = Date.parse(`${todayParts.year}-${todayParts.month}-${todayParts.day}T00:00:00Z`);
   const out: { iso: string; labelBm: string; labelEn: string }[] = [];
 
-  for (let offset = 1; offset <= 10 && out.length < count; offset++) {
+  for (let offset = 1; offset <= 14 && out.length < count; offset++) {
     const d = new Date(baseMs + offset * 86_400_000);
     const dow = d.getUTCDay();
-    if (!CLINIC.hours[dow]) continue;
     const iso = d.toISOString().slice(0, 10);
+    if (!CLINIC.hours[dow] || CLINIC.publicHolidays[iso]) continue;
     const dayNum = d.getUTCDate();
     const prefixBm = offset === 1 ? "Esok" : offset === 2 ? "Lusa" : DAY_BM[dow];
     const prefixEn = offset === 1 ? "Tomorrow" : DAY_EN[dow];

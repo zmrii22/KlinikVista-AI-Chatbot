@@ -45,6 +45,30 @@ export const CLINIC = {
 
   /** How far ahead a patient may request a date. */
   maxDaysAhead: 90,
+
+  /**
+   * Official Malaysia & Selangor public holidays (2026-2027).
+   * Mirrors FAQ #9: "Tutup pada hari Ahad dan cuti umum."
+   */
+  publicHolidays: {
+    "2026-12-25": "Hari Krismas",
+    "2027-01-01": "Tahun Baru 2027",
+    "2027-01-22": "Hari Thaipusam",
+    "2027-02-06": "Tahun Baru Cina",
+    "2027-02-07": "Tahun Baru Cina (Hari Kedua)",
+    "2027-03-10": "Hari Raya Aidilfitri",
+    "2027-03-11": "Hari Raya Aidilfitri (Hari Kedua)",
+    "2027-05-01": "Hari Pekerja",
+    "2027-05-17": "Hari Raya Haji",
+    "2027-05-21": "Hari Wesak",
+    "2027-06-07": "Hari Keputeraan YDP Agong",
+    "2027-06-06": "Awal Muharram",
+    "2027-08-31": "Hari Kebangsaan",
+    "2027-09-16": "Hari Malaysia",
+    "2027-10-28": "Hari Deepavali",
+    "2027-12-11": "Hari Keputeraan Sultan Selangor",
+    "2027-12-25": "Hari Krismas",
+  } as Record<string, string>,
 } as const;
 
 export type ServiceName = keyof typeof CLINIC.services;

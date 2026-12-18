@@ -10,6 +10,7 @@ export default async function HomePage() {
   let hoursText = "Isnin–Jumaat 9pg–9mlm · Sabtu 9pg–5ptg · Ahad Tutup";
   let paymentText = "Tunai, kad debit dan DuitNow QR (tiada kad kredit)";
   let faqCount = 16;
+  const servicePrices = ["RM40", "RM150", "RM90", "RM35"];
 
   try {
     const snapshot = await getFaq();
@@ -21,6 +22,16 @@ export default async function HomePage() {
 
     const payRow = snapshot.entries.find((e) => /pembayaran|payment/i.test(e.question));
     if (payRow) paymentText = payRow.answer;
+
+    const pickPrice = (pattern: RegExp, fallback: string) => {
+      const row = snapshot.entries.find((e) => pattern.test(e.question));
+      const m = row?.answer.match(/RM\s?\d+(?:\.\d{2})?/i);
+      return m ? m[0].replace(/\s+/, "") : fallback;
+    };
+    servicePrices[0] = pickPrice(/konsultasi/i, "RM40");
+    servicePrices[1] = pickPrice(/medical checkup/i, "RM150");
+    servicePrices[2] = pickPrice(/influenza|vaksin/i, "RM90");
+    servicePrices[3] = pickPrice(/cuci luka/i, "RM35");
   } catch {
     // Fall back to defaults if Sheet is momentarily unreachable
   }
@@ -31,6 +42,7 @@ export default async function HomePage() {
       hoursText={hoursText}
       paymentText={paymentText}
       faqCount={faqCount}
+      servicePrices={servicePrices}
     />
   );
 }

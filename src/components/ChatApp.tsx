@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Calendar,
+  CalendarClock,
   Clock,
   CreditCard,
   Home,
@@ -19,6 +20,7 @@ import {
 import { SERVICE_NAMES } from "@/config/clinic";
 import { branchesFromFaq } from "@/lib/booking";
 import { getClinicOpenStatus, getNextOpenDates } from "@/lib/clinic-status";
+import { ChangeRequestModal } from "./ChangeRequestModal";
 import type {
   BookingFields,
   BookingState,
@@ -81,10 +83,21 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
   const [openSource, setOpenSource] = useState<{ msgId: string; entry: FaqEntry } | null>(null);
   const [feedbackMap, setFeedbackMap] = useState<Record<string, "up" | "down">>({});
   const [openStatus, setOpenStatus] = useState(() => getClinicOpenStatus());
+  const [changeOpen, setChangeOpen] = useState(false);
+  const [initialRef, setInitialRef] = useState("");
 
   useEffect(() => {
     const id = setInterval(() => setOpenStatus(getClinicOpenStatus()), 60_000);
     return () => clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const refParam = new URLSearchParams(window.location.search).get("ref");
+    if (refParam) {
+      setInitialRef(refParam.toUpperCase());
+      setChangeOpen(true);
+    }
   }, []);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -408,6 +421,15 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
             <div className="topbar-actions">
               <LanguageToggle />
               {faqBadge}
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setChangeOpen(true)}
+                title={lang === "en" ? "Request date change or cancellation" : "Mohon tukar tarikh atau batal"}
+              >
+                <CalendarClock size={14} />
+                <span className="btn-label-sm">{lang === "en" ? "Change / Cancel" : "Tukar / Batal"}</span>
+              </button>
               <Link href="/" className="icon-btn" style={{ textDecoration: "none" }}>
                 <Home size={14} />
                 <span className="btn-label-sm">{t.chatHomeBtn}</span>
@@ -693,6 +715,13 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
           />
         )}
       </div>
+
+      {changeOpen && (
+        <ChangeRequestModal
+          initialRef={initialRef}
+          onClose={() => setChangeOpen(false)}
+        />
+      )}
     </div>
   );
 }

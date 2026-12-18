@@ -11,6 +11,7 @@ type ConfirmedReceipt = {
   row: number;
   savedAt: string;
   status: string;
+  refCode: string;
   prepNote?: { id: number; text: string } | null;
 };
 
@@ -67,6 +68,7 @@ export function BookingCard({ fields, idempotencyKey, bookingEnabled, onConfirme
     if (!receipt) return;
     const text = [
       "KlinikVista — Ringkasan Permintaan Temu Janji",
+      `Kod Rujukan: ${receipt.refCode}`,
       `Nama: ${fields.name}`,
       `Telefon: ${fields.phone}`,
       `Cawangan: ${fields.branch}`,
@@ -101,6 +103,7 @@ export function BookingCard({ fields, idempotencyKey, bookingEnabled, onConfirme
         row: data.row,
         savedAt: data.savedAt,
         status: data.status,
+        refCode: data.refCode || `KV-${String(data.row).padStart(4, "0")}`,
         prepNote: data.prepNote ?? null,
       };
       setReceipt(next);
@@ -119,6 +122,10 @@ export function BookingCard({ fields, idempotencyKey, bookingEnabled, onConfirme
           <CheckIcon /> Permintaan temu janji direkodkan
         </p>
         <dl className="booking-grid">
+          <dt>{isEn ? "Ref Code" : "Kod Rujukan"}</dt>
+          <dd className="mono tabular" style={{ color: "var(--accent)", fontWeight: 800 }}>
+            {receipt.refCode}
+          </dd>
           <dt>Nama</dt>
           <dd>{fields.name}</dd>
           <dt>Telefon</dt>
@@ -134,10 +141,10 @@ export function BookingCard({ fields, idempotencyKey, bookingEnabled, onConfirme
           <dt>Rekod Sheet</dt>
           <dd className="mono tabular">Temu Janji · Baris #{receipt.row}</dd>
         </dl>
-        <p style={{ margin: 0, fontSize: 13.5, color: "var(--ok-ink)" }}>
+        <p style={{ margin: 0, fontSize: 13, color: "var(--ok-ink)" }}>
           {isEn
-            ? "Clinic staff will contact you shortly to confirm your appointment."
-            : "Staf klinik akan menghubungi anda untuk pengesahan temu janji."}
+            ? "Save your Reference Code if you need to request a date change or cancellation. Clinic staff will contact you to confirm."
+            : "Simpan Kod Rujukan ini jika anda perlu memohon tukar tarikh atau pembatalan. Staf klinik akan menghubungi anda untuk pengesahan."}
         </p>
 
         <div className="booking-actions" style={{ marginTop: 12 }}>

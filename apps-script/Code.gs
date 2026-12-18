@@ -1,29 +1,44 @@
 /**
- * KlinikVista — Google Apps Script Bridge & Clinic Automations
+ * KlinikVista — Google Apps Script Bridge, Live Sheet KPI Dashboard & Automations
  *
  * Paste into Extensions > Apps Script inside your copied Google Sheet.
  *
  * Script Properties (Project Settings > Script Properties):
- *   BRIDGE_TOKEN        (required) Long random secret matching SHEET_BRIDGE_TOKEN in Vercel
- *   STAFF_EMAIL         (optional) Receptionist/manager email for instant booking & daily digest alerts
- *   TELEGRAM_BOT_TOKEN  (optional) Telegram Bot API token for instant chat alerts
- *   TELEGRAM_CHAT_ID    (optional) Target Telegram chat/group ID
+ *   BRIDGE_TOKEN        (required) Secret matching SHEET_BRIDGE_TOKEN in Vercel
+ *   STAFF_EMAIL         (optional) Comma-separated staff/manager emails
+ *   APP_URL             (optional) Live web app URL (defaults to https://klinik-vista-ai-chatbot.vercel.app)
+ *   TELEGRAM_BOT_TOKEN  (optional) Telegram Bot token
+ *   TELEGRAM_CHAT_ID    (optional) Telegram chat/group ID
  *
- * Deployment:
- *   Deploy > New deployment > Web app (Execute as: Me, Who has access: Anyone)
- *
- * Automations:
- *   1. Instant booking notification (Email + optional Telegram) when a booking is saved
- *   2. FAQ Gap Tracker: automatically logs `not_found` questions to a `Cadangan FAQ` tab
- *   3. `onEdit` trigger: auto-timestamps Column H (`Masa Kemas Kini`) when staff updates Status
- *   4. Daily 8:30 AM clinic digest: run `installTriggers()` once in the Apps Script editor
+ * First-time setup after pasting:
+ *   1. Run `setupAnalyticsDashboard` once to create the live formula `Dashboard` KPI tab.
+ *   2. Deploy > Manage deployments > Edit > New version (keeps the exact same Web App URL).
  */
 
 var FAQ_TAB = "FAQ";
 var BOOKING_TAB = "Temu Janji";
 var LOG_TAB = "Log";
 var GAP_TAB = "Cadangan FAQ";
+var DASH_TAB = "Dashboard";
 var TZ = "Asia/Kuala_Lumpur";
+var DEFAULT_APP_URL = "https://klinik-vista-ai-chatbot.vercel.app";
+
+/** Custom menu inside Google Sheets for 1-click staff actions & live KPI dashboard */
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu("KlinikVista")
+    .addItem("Bina / Kemas Kini Tab Dashboard KPI", "setupAnalyticsDashboard")
+    .addSeparator()
+    .addItem("Sahkan Semua Temu Janji Menunggu", "menuBulkConfirmPending")
+    .addItem("Hantar Ringkasan Pagi Sekarang", "sendDailyDigest")
+    .addItem("Aktifkan Jadual Automatik 8:30 PG", "installTriggers")
+    .addToUi();
+}
+
+function menuBulkConfirmPending() {
+  var res = bulkConfirmPending();
+  SpreadsheetApp.getUi().alert("Selesai: " + res.updated + " temu janji menunggu telah disahkan.");
+}
 
 function doPost(e) {
   try {
@@ -39,6 +54,8 @@ function doPost(e) {
         return handleFaq();
       case "booking":
         return handleBooking(payload);
+      case "request_change":
+        return handleRequestChange(payload);
       case "log":
         return handleLog(payload);
       case "feedback":
@@ -62,6 +79,24 @@ function handleFaq() {
   return jsonOut({ ok: true, rows: rows });
 }
 
+function generateRefCode() {
+  var chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  var out = "KV-";
+  for (var i = 0; i < 6; i++) {
+    out += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return out;
+}
+
+function ensureBookingExtraHeaders(sheet) {
+  if (!sheet.getRange(1, 8).getValue()) {
+    sheet.getRange(1, 8).setValue("Kod Rujukan").setFontWeight("bold");
+  }
+  if (!sheet.getRange(1, 9).getValue()) {
+    sheet.getRange(1, 9).setValue("Masa Kemas Kini").setFontWeight("bold");
+  }
+}
+
 function handleBooking(p) {
   var lock = LockService.getScriptLock();
   lock.waitLock(10000);
@@ -75,16 +110,18 @@ function handleBooking(p) {
 
     var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(BOOKING_TAB);
     if (!sheet) return jsonOut({ ok: false, error: "missing_booking_tab" });
+    ensureBookingExtraHeaders(sheet);
 
     var now = Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd HH:mm:ss");
     var status = "Menunggu pengesahan";
+    var refCode = generateRefCode();
 
     var safe = function (v) {
       var s = String(v || "").trim();
       return /^[=+\-@]/.test(s) ? "'" + s : s;
     };
 
-    // Masa Masuk | Nama | Telefon | Cawangan | Servis | Tarikh Pilihan | Status
+    // Columns A-G match assessment schema; H = Kod Rujukan, I = Masa Kemas Kini
     sheet.appendRow([
       now,
       safe(p.name),
@@ -93,16 +130,18 @@ function handleBooking(p) {
       safe(p.service),
       safe(p.date),
       status,
+      refCode,
+      now,
     ]);
 
     var rowNum = sheet.getLastRow();
-    var result = { ok: true, row: rowNum, savedAt: now, status: status };
+    var result = { ok: true, row: rowNum, savedAt: now, status: status, refCode: refCode };
     if (idemKey) cache.put(idemKey, JSON.stringify(result), 600);
 
-    // Best-effort instant staff notification (never breaks booking response)
     try {
       notifyStaffNewBooking({
         row: rowNum,
+        refCode: refCode,
         savedAt: now,
         name: String(p.name || ""),
         phone: String(p.phone || ""),
@@ -117,6 +156,304 @@ function handleBooking(p) {
     lock.releaseLock();
   }
 }
+
+/* ========================================================================== */
+/* SECURE STAFF-VERIFIED CANCEL / RESCHEDULE (Requires Phone + Kod Rujukan)   */
+/* ========================================================================== */
+
+function normPhoneDigits(v) {
+  var d = String(v || "").replace(/\D/g, "");
+  if (d.indexOf("60") === 0) d = "0" + d.slice(2);
+  return d;
+}
+
+function handleRequestChange(p) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var targetPhone = normPhoneDigits(p.phone);
+    var targetRef = String(p.refCode || "").trim().toUpperCase();
+    var op = String(p.op || "");
+    var newDate = String(p.newDate || "").trim();
+    var feeRm = Number(p.feeRm || 0);
+
+    if (targetPhone.length < 9 || !targetRef) {
+      return jsonOut({ ok: false, error: "Sila masukkan nombor telefon dan Kod Rujukan yang sah." });
+    }
+
+    var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(BOOKING_TAB);
+    if (!sheet || sheet.getLastRow() < 2) {
+      return jsonOut({ ok: false, error: "Rekod temu janji tidak dijumpai." });
+    }
+    ensureBookingExtraHeaders(sheet);
+
+    var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 9).getDisplayValues();
+    var matchIdx = -1;
+    for (var i = 0; i < rows.length; i++) {
+      if (normPhoneDigits(rows[i][2]) === targetPhone && String(rows[i][7] || "").trim().toUpperCase() === targetRef) {
+        matchIdx = i;
+        break;
+      }
+    }
+
+    if (matchIdx === -1) {
+      return jsonOut({ ok: false, error: "Tiada padanan ditemui bagi gabungan Nombor Telefon & Kod Rujukan tersebut." });
+    }
+
+    var rowNum = matchIdx + 2;
+    var r = rows[matchIdx];
+    var currentDate = r[5] || "";
+    var feeText = feeRm > 0 ? " (Caj RM20 <24j)" : "";
+
+    var nextStatus =
+      op === "reschedule" && newDate
+        ? "Mohon tukar ke " + newDate + feeText + " — semakan staf"
+        : "Mohon batal" + feeText + " — semakan staf";
+
+    sheet.getRange(rowNum, 7).setValue(nextStatus);
+    stampAndStyleStatus(sheet, rowNum, nextStatus);
+
+    try {
+      notifyStaffChangeRequest({
+        row: rowNum,
+        refCode: targetRef,
+        name: r[1],
+        phone: r[2],
+        branch: r[3],
+        service: r[4],
+        currentDate: currentDate,
+        op: op,
+        newDate: newDate,
+        feeRm: feeRm,
+        nextStatus: nextStatus,
+      });
+    } catch (_) {}
+
+    return jsonOut({
+      ok: true,
+      row: rowNum,
+      refCode: targetRef,
+      currentDate: currentDate,
+      status: nextStatus,
+    });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ========================================================================== */
+/* LIVE EXECUTIVE KPI DASHBOARD TAB INSIDE GOOGLE SHEETS (`Dashboard`)        */
+/* ========================================================================== */
+
+function setupAnalyticsDashboard() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  // Ensure supporting tabs exist so formulas never show #REF!
+  if (!ss.getSheetByName(LOG_TAB)) {
+    var l = ss.insertSheet(LOG_TAB);
+    l.appendRow(["Masa", "Sesi", "Laluan", "Jenis", "Model / Rule", "Latensi (ms)", "Sumber FAQ", "Soalan"]);
+    l.getRange(1, 1, 1, 8).setFontWeight("bold");
+  }
+  if (!ss.getSheetByName(GAP_TAB)) {
+    var g = ss.insertSheet(GAP_TAB);
+    g.appendRow(["Masa", "Soalan Pesakit (Tiada dalam FAQ)", "Sesi", "Status"]);
+    g.getRange(1, 1, 1, 4).setFontWeight("bold");
+  }
+
+  var dash = ss.getSheetByName(DASH_TAB);
+  if (!dash) {
+    dash = ss.insertSheet(DASH_TAB, 0);
+  } else {
+    dash.clear();
+  }
+
+  dash.setColumnWidth(1, 28);
+  dash.setColumnWidth(2, 260);
+  dash.setColumnWidth(3, 140);
+  dash.setColumnWidth(4, 36);
+  dash.setColumnWidth(5, 260);
+  dash.setColumnWidth(6, 140);
+
+  // Title banner
+  dash.getRange("B2:F2").merge()
+    .setValue("KLINIKVISTA — PAPAN PEMUKA ANALITIK & KPI LANGSUNG")
+    .setBackground("#0F766E").setFontColor("#FFFFFF").setFontWeight("bold").setFontSize(14)
+    .setVerticalAlignment("middle");
+  dash.setRowHeight(2, 38);
+
+  dash.getRange("B3:F3").merge()
+    .setValue("Semua angka dikira secara langsung daripada tab Temu Janji, Log, dan Cadangan FAQ (auto-kemas kini).")
+    .setBackground("#F0FDFA").setFontColor("#0F766E").setFontSize(10);
+
+  // Section 1: Ringkasan Temu Janji (Left) & Prestasi AI (Right)
+  dash.getRange("B5:C5").merge().setValue("1. RINGKASAN TEMU JANJI").setBackground("#1E293B").setFontColor("#FFFFFF").setFontWeight("bold");
+  dash.getRange("E5:F5").merge().setValue("2. PRESTASI & KESELAMATAN AI").setBackground("#1E293B").setFontColor("#FFFFFF").setFontWeight("bold");
+
+  var bookingMetrics = [
+    ["Jumlah Permintaan Temu Janji", '=COUNTA(\'Temu Janji\'!B2:B)'],
+    ["Menunggu Pengesahan Staf", '=COUNTIF(\'Temu Janji\'!G2:G, "*Menunggu*")'],
+    ["Disahkan (Confirmed)", '=COUNTIF(\'Temu Janji\'!G2:G, "Disahkan")'],
+    ["Mohon Batal / Tukar (Semakan Staf)", '=COUNTIF(\'Temu Janji\'!G2:G, "*Mohon*")'],
+    ["Selesai (Completed)", '=COUNTIF(\'Temu Janji\'!G2:G, "*Selesai*")'],
+    ["Dibatalkan", '=COUNTIF(\'Temu Janji\'!G2:G, "Dibatalkan*")'],
+    [
+      "Anggaran Hasil (Disahkan / Selesai)",
+      '=COUNTIFS(\'Temu Janji\'!E2:E,"Konsultasi doktor",\'Temu Janji\'!G2:G,"Disahkan")*40' +
+        '+COUNTIFS(\'Temu Janji\'!E2:E,"Konsultasi doktor",\'Temu Janji\'!G2:G,"Selesai")*40' +
+        '+COUNTIFS(\'Temu Janji\'!E2:E,"Medical checkup asas",\'Temu Janji\'!G2:G,"Disahkan")*150' +
+        '+COUNTIFS(\'Temu Janji\'!E2:E,"Medical checkup asas",\'Temu Janji\'!G2:G,"Selesai")*150' +
+        '+COUNTIFS(\'Temu Janji\'!E2:E,"Ujian darah gula dan kolesterol",\'Temu Janji\'!G2:G,"Disahkan")*60' +
+        '+COUNTIFS(\'Temu Janji\'!E2:E,"Ujian darah gula dan kolesterol",\'Temu Janji\'!G2:G,"Selesai")*60' +
+        '+COUNTIFS(\'Temu Janji\'!E2:E,"Vaksin influenza",\'Temu Janji\'!G2:G,"Disahkan")*90' +
+        '+COUNTIFS(\'Temu Janji\'!E2:E,"Vaksin influenza",\'Temu Janji\'!G2:G,"Selesai")*90' +
+        '+COUNTIFS(\'Temu Janji\'!E2:E,"Cuci luka",\'Temu Janji\'!G2:G,"Disahkan")*75' +
+        '+COUNTIFS(\'Temu Janji\'!E2:E,"Cuci luka",\'Temu Janji\'!G2:G,"Selesai")*75',
+    ],
+  ];
+
+  var aiMetrics = [
+    ["Jumlah Soalan Dijawab", '=COUNTIF(Log!C2:C, "<>feedback")'],
+    ["Purata Latensi AI (ms)", '=IFERROR(ROUND(AVERAGEIFS(Log!F2:F, Log!C2:C, "ai", Log!F2:F, ">0"), 0), 0)'],
+    ["Sekatan Kecemasan 999 (Lapisan-1)", '=COUNTIF(Log!D2:D, "emergency")'],
+    ["Sekatan Nasihat Ubat / Diagnosis", '=COUNTIF(Log!D2:D, "medical_refusal")'],
+    ["Soalan Tiada dalam FAQ (Jurang)", '=COUNTA(\'Cadangan FAQ\'!B2:B)'],
+    ["Kepuasan Pesakit (👍 %)", '=IFERROR(TEXT(COUNTIF(Log!D2:D, "FEEDBACK_UP") / (COUNTIF(Log!D2:D, "FEEDBACK_UP") + COUNTIF(Log!D2:D, "FEEDBACK_DOWN")), "0%"), "Belum ada undian")'],
+    ["Jumlah Undian Maklum Balas", '=COUNTIF(Log!C2:C, "feedback")'],
+  ];
+
+  dash.getRange(6, 2, bookingMetrics.length, 2).setValues(bookingMetrics);
+  dash.getRange(6, 5, aiMetrics.length, 2).setValues(aiMetrics);
+  dash.getRange("C12").setNumberFormat('"RM "#,##0');
+
+  // Section 3: Pecahan Cawangan (Left) & Pecahan Servis (Right)
+  dash.getRange("B14:C14").merge().setValue("3. TEMPAHAN MENGIKUT CAWANGAN").setBackground("#0F766E").setFontColor("#FFFFFF").setFontWeight("bold");
+  dash.getRange("E14:F14").merge().setValue("4. TEMPAHAN MENGIKUT SERVIS").setBackground("#0F766E").setFontColor("#FFFFFF").setFontWeight("bold");
+
+  var branchMetrics = [
+    ["Shah Alam", '=COUNTIF(\'Temu Janji\'!D2:D, "Shah Alam")'],
+    ["Klang", '=COUNTIF(\'Temu Janji\'!D2:D, "Klang")'],
+    ["Kuching / Lain-lain", '=MAX(0, COUNTA(\'Temu Janji\'!D2:D) - C15 - C16)'],
+  ];
+
+  var serviceMetrics = [
+    ["Konsultasi doktor", '=COUNTIF(\'Temu Janji\'!E2:E, "Konsultasi doktor")'],
+    ["Medical checkup asas", '=COUNTIF(\'Temu Janji\'!E2:E, "Medical checkup asas")'],
+    ["Ujian darah gula dan kolesterol", '=COUNTIF(\'Temu Janji\'!E2:E, "Ujian darah gula dan kolesterol")'],
+    ["Vaksin influenza", '=COUNTIF(\'Temu Janji\'!E2:E, "Vaksin influenza")'],
+    ["Cuci luka", '=COUNTIF(\'Temu Janji\'!E2:E, "Cuci luka")'],
+  ];
+
+  dash.getRange(15, 2, branchMetrics.length, 2).setValues(branchMetrics);
+  dash.getRange(15, 5, serviceMetrics.length, 2).setValues(serviceMetrics);
+
+  // Clean styling & borders
+  var valueRanges = ["C6:C12", "F6:F12", "C15:C17", "F15:F19"];
+  valueRanges.forEach(function (a1) {
+    dash.getRange(a1).setFontWeight("bold").setHorizontalAlignment("right").setBackground("#F8FAFC");
+  });
+  ["B5:C12", "E5:F12", "B14:C17", "E14:F19"].forEach(function (a1) {
+    dash.getRange(a1).setBorder(true, true, true, true, true, true, "#CBD5E1", SpreadsheetApp.BorderStyle.SOLID);
+  });
+  dash.getRange("B6:B12").setBackground("#FFFFFF");
+  dash.getRange("E6:E12").setBackground("#FFFFFF");
+  dash.getRange("B15:B17").setBackground("#FFFFFF");
+  dash.getRange("E15:E19").setBackground("#FFFFFF");
+  dash.getRange("B12:C12").setBackground("#ECFDF5").setFontColor("#065F46");
+
+  // Auto-generate Pie Chart (Branches) & Bar Chart (Services) cleanly
+  dash.getCharts().forEach(function (ch) {
+    dash.removeChart(ch);
+  });
+
+  var branchChart = dash
+    .newChart()
+    .setChartType(Charts.ChartType.PIE)
+    .addRange(dash.getRange("B15:C17"))
+    .setPosition(21, 2, 0, 0)
+    .setOption("title", "Tempahan Mengikut Cawangan")
+    .setOption("pieHole", 0.42)
+    .setOption("colors", ["#0F766E", "#14B8A6", "#94A3B8"])
+    .setOption("width", 400)
+    .setOption("height", 260)
+    .build();
+  dash.insertChart(branchChart);
+
+  var serviceChart = dash
+    .newChart()
+    .setChartType(Charts.ChartType.BAR)
+    .addRange(dash.getRange("E15:F19"))
+    .setPosition(21, 5, 0, 0)
+    .setOption("title", "Tempahan Mengikut Servis")
+    .setOption("legend", { position: "none" })
+    .setOption("colors", ["#0F766E"])
+    .setOption("width", 420)
+    .setOption("height", 260)
+    .build();
+  dash.insertChart(serviceChart);
+
+  // Add clean Status dropdown validation on Temu Janji Column G (G2:G500)
+  var bookingSheet = ss.getSheetByName(BOOKING_TAB);
+  if (bookingSheet) {
+    ensureBookingExtraHeaders(bookingSheet);
+    var rule = SpreadsheetApp.newDataValidation()
+      .requireValueInList(["Menunggu pengesahan", "Disahkan", "Selesai", "Dibatalkan"], true)
+      .setAllowInvalid(true)
+      .build();
+    bookingSheet.getRange("G2:G500").setDataValidation(rule);
+  }
+}
+
+/* ========================================================================== */
+/* STAFF BULK CONFIRM + AUTO-TIMESTAMP                                        */
+/* ========================================================================== */
+
+function bulkConfirmPending() {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(BOOKING_TAB);
+    if (!sheet || sheet.getLastRow() < 2) return { updated: 0 };
+    ensureBookingExtraHeaders(sheet);
+
+    var lastRow = sheet.getLastRow();
+    var statuses = sheet.getRange(2, 7, lastRow - 1, 1).getDisplayValues();
+    var updated = 0;
+
+    for (var i = 0; i < statuses.length; i++) {
+      var s = String(statuses[i][0] || "").toLowerCase();
+      if (s.indexOf("menunggu") !== -1) {
+        var r = i + 2;
+        sheet.getRange(r, 7).setValue("Disahkan");
+        stampAndStyleStatus(sheet, r, "Disahkan");
+        updated++;
+      }
+    }
+    return { updated: updated };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function stampAndStyleStatus(sheet, row, status) {
+  ensureBookingExtraHeaders(sheet);
+  var now = Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd HH:mm:ss");
+  sheet.getRange(row, 9).setValue(now);
+
+  var cell = sheet.getRange(row, 7);
+  var val = String(status || "").toLowerCase();
+  if (val.indexOf("sah") !== -1 && val.indexOf("menunggu") === -1) {
+    cell.setBackground("#DCFCE7").setFontColor("#166534");
+  } else if (val.indexOf("batal") !== -1 || val.indexOf("mohon") !== -1) {
+    cell.setBackground("#FEE2E2").setFontColor("#991B1B");
+  } else if (val.indexOf("selesai") !== -1) {
+    cell.setBackground("#E2E8F0").setFontColor("#334155");
+  } else {
+    cell.setBackground("#FEF9C3").setFontColor("#854D0E");
+  }
+}
+
+/* ========================================================================== */
+/* LOGS, FEEDBACK & FAQ GAP TRACKER                                           */
+/* ========================================================================== */
 
 function handleLog(p) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -139,7 +476,6 @@ function handleLog(p) {
     question,
   ]);
 
-  // FAQ Gap Flagging: automatically record unanswered questions into `Cadangan FAQ`
   if (String(p.kind || "") === "not_found" && question) {
     var gapSheet = ss.getSheetByName(GAP_TAB);
     if (!gapSheet) {
@@ -177,18 +513,40 @@ function handleFeedback(p) {
 }
 
 /* ========================================================================== */
-/* AUTOMATION 1: Instant Staff Notification (Email + optional Telegram)       */
+/* BRANDED CLINICAL HTML EMAILS (Booking + Change Request)                    */
 /* ========================================================================== */
+
+function escHtml(s) {
+  return String(s || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function clinicEmailFooterHtml() {
+  return (
+    '    <div style="background:#F8FAFC;border-top:1px solid #E2E8F0;padding:18px 26px;font-size:12px;color:#64748B;line-height:1.6;">' +
+    '      <strong style="color:#0F766E;">Visi KlinikVista:</strong> Menjadi rangkaian klinik komuniti pilihan utama dengan perkhidmatan kesihatan digital yang pantas, selamat dan telus.<br/>' +
+    '      <strong style="color:#0F766E;">Misi KlinikVista:</strong> Memberikan rawatan berkualiti tinggi dan mudah diakses untuk setiap keluarga di Shah Alam &amp; Klang.<br/>' +
+    '      <div style="margin-top:8px;color:#94A3B8;">Waktu Operasi: Isn–Jum 9:00 PG – 9:00 MLM · Sab 9:00 PG – 5:00 PTG · Ahad &amp; Cuti Umum Tutup · <span style="color:#DC2626;font-weight:600;">Kecemasan: 999</span></div>' +
+    '    </div>'
+  );
+}
 
 function notifyStaffNewBooking(b) {
   var props = PropertiesService.getScriptProperties();
   var email = props.getProperty("STAFF_EMAIL");
   var tgToken = props.getProperty("TELEGRAM_BOT_TOKEN");
   var tgChat = props.getProperty("TELEGRAM_CHAT_ID");
+  var appUrl = (props.getProperty("APP_URL") || DEFAULT_APP_URL).replace(/\/$/, "");
+  var sheetUrl = SpreadsheetApp.getActiveSpreadsheet().getUrl();
+  var changeUrl = appUrl + "/chat?ref=" + encodeURIComponent(b.refCode);
 
-  var text =
-    "Permintaan Temu Janji Baharu (KlinikVista)\n" +
+  var plainText =
+    "KlinikVista — Permintaan Temu Janji Baharu\n" +
     "----------------------------------------\n" +
+    "Kod Rujukan: " + b.refCode + "\n" +
     "Baris Sheet: #" + b.row + "\n" +
     "Nama: " + b.name + "\n" +
     "Telefon: " + b.phone + "\n" +
@@ -196,13 +554,43 @@ function notifyStaffNewBooking(b) {
     "Servis: " + b.service + "\n" +
     "Tarikh Pilihan: " + b.date + "\n" +
     "Masa Masuk: " + b.savedAt + "\n\n" +
-    "Sila hubungi pesakit untuk pengesahan dan kemas kini Status di tab Temu Janji.";
+    "Buka Google Sheet: " + sheetUrl + "\n" +
+    "Mohon Tukar / Batal (guna Kod Rujukan): " + changeUrl;
+
+  var htmlBody =
+    '<div style="font-family:Segoe UI,Arial,sans-serif;background:#F8FAFC;padding:24px;color:#1E293B;">' +
+    '  <div style="max-width:580px;margin:0 auto;background:#FFFFFF;border-radius:16px;overflow:hidden;border:1px solid #E2E8F0;box-shadow:0 4px 16px rgba(15,118,110,0.08);">' +
+    '    <div style="background:#0F766E;color:#FFFFFF;padding:22px 26px;">' +
+    '      <div style="font-size:20px;font-weight:700;letter-spacing:-0.02em;">+ KlinikVista</div>' +
+    '      <div style="font-size:13px;opacity:0.9;margin-top:3px;">Penjagaan Kesihatan Moden, Pantas &amp; Prihatin · Notifikasi Temu Janji Baharu</div>' +
+    '    </div>' +
+    '    <div style="padding:24px 26px;">' +
+    '      <p style="margin:0 0 16px;font-size:14px;color:#475569;">Satu permintaan temu janji baharu telah direkodkan melalui Pembantu AI KlinikVista:</p>' +
+    '      <table style="width:100%;border-collapse:collapse;font-size:14px;margin-bottom:20px;">' +
+    '        <tr><td style="padding:8px 0;color:#64748B;width:130px;border-bottom:1px solid #F1F5F9;">Kod Rujukan</td><td style="padding:8px 0;font-family:monospace;font-weight:700;color:#0F766E;border-bottom:1px solid #F1F5F9;">' + escHtml(b.refCode) + '</td></tr>' +
+    '        <tr><td style="padding:8px 0;color:#64748B;border-bottom:1px solid #F1F5F9;">Nama Pesakit</td><td style="padding:8px 0;font-weight:600;border-bottom:1px solid #F1F5F9;">' + escHtml(b.name) + '</td></tr>' +
+    '        <tr><td style="padding:8px 0;color:#64748B;border-bottom:1px solid #F1F5F9;">No. Telefon</td><td style="padding:8px 0;font-weight:600;border-bottom:1px solid #F1F5F9;"><a href="tel:' + escHtml(b.phone) + '" style="color:#0F766E;text-decoration:none;">' + escHtml(b.phone) + '</a></td></tr>' +
+    '        <tr><td style="padding:8px 0;color:#64748B;border-bottom:1px solid #F1F5F9;">Cawangan</td><td style="padding:8px 0;font-weight:600;border-bottom:1px solid #F1F5F9;">' + escHtml(b.branch) + '</td></tr>' +
+    '        <tr><td style="padding:8px 0;color:#64748B;border-bottom:1px solid #F1F5F9;">Servis</td><td style="padding:8px 0;font-weight:600;border-bottom:1px solid #F1F5F9;">' + escHtml(b.service) + '</td></tr>' +
+    '        <tr><td style="padding:8px 0;color:#64748B;border-bottom:1px solid #F1F5F9;">Tarikh Pilihan</td><td style="padding:8px 0;font-weight:700;color:#0F766E;border-bottom:1px solid #F1F5F9;">' + escHtml(b.date) + '</td></tr>' +
+    '        <tr><td style="padding:8px 0;color:#64748B;">Rekod Sheet</td><td style="padding:8px 0;font-family:monospace;font-size:13px;">Temu Janji · Baris #' + b.row + ' (' + escHtml(b.savedAt) + ')</td></tr>' +
+    '      </table>' +
+    '      <div style="margin:20px 0 8px;">' +
+    '        <a href="' + sheetUrl + '" style="display:inline-block;background:#0F766E;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:13.5px;padding:10px 18px;border-radius:999px;margin-right:8px;margin-bottom:8px;">Sahkan di Google Sheet</a>' +
+    '        <a href="' + changeUrl + '" style="display:inline-block;background:#F0FDFA;color:#0F766E;border:1px solid #99F6E4;text-decoration:none;font-weight:600;font-size:13.5px;padding:9px 16px;border-radius:999px;margin-right:8px;margin-bottom:8px;">Tukar Tarikh / Batal</a>' +
+    '        <a href="tel:' + escHtml(b.phone) + '" style="display:inline-block;background:#F1F5F9;color:#334155;text-decoration:none;font-weight:600;font-size:13.5px;padding:10px 16px;border-radius:999px;margin-bottom:8px;">Hubungi Pesakit</a>' +
+    '      </div>' +
+    '    </div>' +
+    clinicEmailFooterHtml() +
+    '  </div>' +
+    '</div>';
 
   if (email) {
     MailApp.sendEmail({
       to: email,
-      subject: "[KlinikVista] Temu Janji Baharu — " + b.name + " (" + b.branch + ")",
-      body: text,
+      subject: "[KlinikVista] Temu Janji Baharu [" + b.refCode + "] — " + b.name + " (" + b.branch + ")",
+      body: plainText,
+      htmlBody: htmlBody,
     });
   }
 
@@ -210,45 +598,65 @@ function notifyStaffNewBooking(b) {
     UrlFetchApp.fetch("https://api.telegram.org/bot" + tgToken + "/sendMessage", {
       method: "post",
       contentType: "application/json",
-      payload: JSON.stringify({ chat_id: tgChat, text: text }),
+      payload: JSON.stringify({ chat_id: tgChat, text: plainText }),
       muteHttpExceptions: true,
     });
   }
 }
 
-/* ========================================================================== */
-/* AUTOMATION 2: Auto-Timestamp & Highlight on Staff Status Update (`onEdit`) */
-/* ========================================================================== */
+function notifyStaffChangeRequest(c) {
+  var email = PropertiesService.getScriptProperties().getProperty("STAFF_EMAIL");
+  if (!email) return;
+  var sheetUrl = SpreadsheetApp.getActiveSpreadsheet().getUrl();
+  var actionLabel = c.op === "reschedule" ? "Mohon Tukar Tarikh ke " + c.newDate : "Mohon Pembatalan";
+  var feeLabel = c.feeRm > 0 ? "RM20 (< 24 jam — FAQ #11)" : "Percuma (≥ 24 jam — FAQ #11)";
+
+  var plain =
+    "Permohonan Semakan Staf — " + actionLabel + "\n" +
+    "Kod Rujukan: " + c.refCode + " (Baris #" + c.row + ")\n" +
+    "Pesakit: " + c.name + " (" + c.phone + ")\n" +
+    "Cawangan / Servis: " + c.branch + " · " + c.service + "\n" +
+    "Tarikh Asal: " + c.currentDate + "\n" +
+    "Status Caj: " + feeLabel + "\n" +
+    "Google Sheet: " + sheetUrl;
+
+  var html =
+    '<div style="font-family:Segoe UI,Arial,sans-serif;background:#F8FAFC;padding:24px;color:#1E293B;">' +
+    '  <div style="max-width:580px;margin:0 auto;background:#FFFFFF;border-radius:16px;overflow:hidden;border:1px solid #FECACA;">' +
+    '    <div style="background:#B91C1C;color:#FFFFFF;padding:20px 26px;">' +
+    '      <div style="font-size:18px;font-weight:700;">+ KlinikVista · Semakan Staf Diperlukan</div>' +
+    '      <div style="font-size:13px;opacity:0.92;margin-top:3px;">' + escHtml(actionLabel) + ' (' + escHtml(c.refCode) + ')</div>' +
+    '    </div>' +
+    '    <div style="padding:22px 26px;font-size:14px;">' +
+    '      <p style="margin:0 0 14px;color:#475569;">Pesakit telah menghantar permohonan menggunakan <strong>Nombor Telefon &amp; Kod Rujukan sah</strong>. Sila sahkan dan hubungi pesakit:</p>' +
+    '      <p style="margin:4px 0;"><strong>Pesakit:</strong> ' + escHtml(c.name) + ' (<a href="tel:' + escHtml(c.phone) + '" style="color:#0F766E;">' + escHtml(c.phone) + '</a>)</p>' +
+    '      <p style="margin:4px 0;"><strong>Cawangan &amp; Servis:</strong> ' + escHtml(c.branch) + ' · ' + escHtml(c.service) + '</p>' +
+    '      <p style="margin:4px 0;"><strong>Tarikh Asal:</strong> ' + escHtml(c.currentDate) + '</p>' +
+    '      <p style="margin:4px 0;"><strong>Status Baharu:</strong> ' + escHtml(c.nextStatus) + '</p>' +
+    '      <p style="margin:4px 0 16px;"><strong>Anggaran Caj:</strong> ' + escHtml(feeLabel) + '</p>' +
+    '      <a href="' + sheetUrl + '" style="display:inline-block;background:#0F766E;color:#FFFFFF;text-decoration:none;font-weight:600;padding:10px 18px;border-radius:999px;">Semak di Google Sheet</a>' +
+    '    </div>' +
+    clinicEmailFooterHtml() +
+    '  </div>' +
+    '</div>';
+
+  MailApp.sendEmail({
+    to: email,
+    subject: "[KlinikVista] Semakan Staf: " + actionLabel + " [" + c.refCode + "]",
+    body: plain,
+    htmlBody: html,
+  });
+}
 
 function onEdit(e) {
   if (!e || !e.range) return;
   var sheet = e.range.getSheet();
   if (sheet.getName() !== BOOKING_TAB) return;
-  if (e.range.getRow() < 2 || e.range.getColumn() !== 7) return; // Column G = Status
-
-  var val = String(e.value || "").trim().toLowerCase();
+  if (e.range.getRow() < 2 || e.range.getColumn() !== 7) return;
+  var val = String(e.value || "").trim();
   if (!val) return;
-
-  // Ensure Column H header exists
-  if (!sheet.getRange(1, 8).getValue()) {
-    sheet.getRange(1, 8).setValue("Masa Kemas Kini").setFontWeight("bold");
-  }
-
-  var now = Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd HH:mm:ss");
-  sheet.getRange(e.range.getRow(), 8).setValue(now);
-
-  if (val.indexOf("sah") !== -1 || val.indexOf("confirm") !== -1) {
-    e.range.setBackground("#DCFCE7").setFontColor("#166534");
-  } else if (val.indexOf("batal") !== -1 || val.indexOf("cancel") !== -1) {
-    e.range.setBackground("#FEE2E2").setFontColor("#991B1B");
-  } else if (val.indexOf("selesai") !== -1 || val.indexOf("done") !== -1) {
-    e.range.setBackground("#E2E8F0").setFontColor("#334155");
-  }
+  stampAndStyleStatus(sheet, e.range.getRow(), val);
 }
-
-/* ========================================================================== */
-/* AUTOMATION 3: Daily Morning Clinic Digest (8:30 AM MYT Time Trigger)       */
-/* ========================================================================== */
 
 function sendDailyDigest() {
   var email = PropertiesService.getScriptProperties().getProperty("STAFF_EMAIL");
@@ -261,11 +669,11 @@ function sendDailyDigest() {
   var todayRows = [];
   var pendingRows = [];
   if (bookingSheet && bookingSheet.getLastRow() > 1) {
-    var data = bookingSheet.getRange(2, 1, bookingSheet.getLastRow() - 1, 7).getDisplayValues();
+    var data = bookingSheet.getRange(2, 1, bookingSheet.getLastRow() - 1, 8).getDisplayValues();
     data.forEach(function (r) {
-      if (r[5] === today) todayRows.push("- " + r[1] + " (" + r[2] + ") | " + r[3] + " | " + r[4] + " [" + r[6] + "]");
-      if (String(r[6]).toLowerCase().indexOf("menunggu") !== -1) {
-        pendingRows.push("- " + r[5] + " | " + r[1] + " (" + r[2] + ") | " + r[3] + " | " + r[4]);
+      if (r[5] === today) todayRows.push("- [" + (r[7] || "-") + "] " + r[1] + " (" + r[2] + ") | " + r[3] + " | " + r[4] + " [" + r[6] + "]");
+      if (String(r[6]).toLowerCase().indexOf("menunggu") !== -1 || String(r[6]).toLowerCase().indexOf("mohon") !== -1) {
+        pendingRows.push("- " + r[5] + " | [" + (r[7] || "-") + "] " + r[1] + " (" + r[2] + ") | " + r[6]);
       }
     });
   }
@@ -284,23 +692,19 @@ function sendDailyDigest() {
     "========================================\n\n" +
     "1. TEMU JANJI HARI INI (" + todayRows.length + ")\n" +
     (todayRows.length ? todayRows.join("\n") : "- Tiada temu janji untuk hari ini.") +
-    "\n\n2. MENUNGGU PENGESAHAN STAF (" + pendingRows.length + ")\n" +
-    (pendingRows.length ? pendingRows.join("\n") : "- Semua permintaan telah disahkan.") +
+    "\n\n2. PERLU TINDAKAN / PENGESAHAN STAF (" + pendingRows.length + ")\n" +
+    (pendingRows.length ? pendingRows.join("\n") : "- Semua permintaan telah disemak.") +
     "\n\n3. SOALAN PESAKIT TIADA DALAM FAQ (" + gaps.length + ")\n" +
     (gaps.length ? gaps.join("\n") : "- Tiada jurang FAQ baharu.") +
-    "\n\nBuka Google Sheet: " + ss.getUrl();
+    "\n\nBuka Google Sheet (tab Dashboard & Temu Janji): " + ss.getUrl();
 
   MailApp.sendEmail({
     to: email,
-    subject: "[KlinikVista] Ringkasan Pagi — " + today + " (" + pendingRows.length + " menunggu)",
+    subject: "[KlinikVista] Ringkasan Pagi — " + today + " (" + pendingRows.length + " perlu tindakan)",
     body: body,
   });
 }
 
-/**
- * Run this ONCE manually inside the Apps Script editor (Select `installTriggers` > Run)
- * to activate the daily 8:00-9:00 AM digest trigger without creating duplicates.
- */
 function installTriggers() {
   var triggers = ScriptApp.getProjectTriggers();
   triggers.forEach(function (t) {

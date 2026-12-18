@@ -8,8 +8,6 @@ import { ChatApp } from "./ChatApp";
 import { AiSupportIcon, CalendarIcon, CheckIcon, ClinicMark } from "./Icons";
 import { LanguageToggle } from "./ui/LanguageToggle";
 import { LiquidNavbar, type LiquidNavItem } from "./ui/liquid-glass-navbar";
-import { PriceCalculator } from "./PriceCalculator";
-import { getClinicOpenStatus } from "@/lib/clinic-status";
 import { useLanguage } from "@/lib/i18n/LanguageContext";
 
 const SERVICE_IMAGES = [
@@ -82,20 +80,20 @@ function splitSentences(text: string, max: number): string[] {
     .slice(0, max);
 }
 
-type Props = { branches: string[]; hoursText: string; paymentText: string; faqCount: number };
+type Props = {
+  branches: string[];
+  hoursText: string;
+  paymentText: string;
+  faqCount: number;
+  servicePrices: string[];
+};
 
-export function ClinicWebsite({ branches, hoursText, paymentText, faqCount }: Props) {
+export function ClinicWebsite({ branches, hoursText, paymentText, faqCount, servicePrices }: Props) {
   const router = useRouter();
   const { lang, t } = useLanguage();
   const [chatOpen, setChatOpen] = useState(false);
   const [navActive, setNavActive] = useState(0);
   const [queuedPrompt, setQueuedPrompt] = useState<{ id: number; text: string } | null>(null);
-  const [openStatus, setOpenStatus] = useState(() => getClinicOpenStatus());
-
-  useEffect(() => {
-    const id = setInterval(() => setOpenStatus(getClinicOpenStatus()), 60_000);
-    return () => clearInterval(id);
-  }, []);
 
   useEffect(() => {
     if (!chatOpen) return;
@@ -171,17 +169,6 @@ export function ClinicWebsite({ branches, hoursText, paymentText, faqCount }: Pr
           <div className="gl-wrap">
             <div className="gl-hero-grid">
               <div className="gl-hero-copy">
-                <div className="gl-badge-row">
-                  <div className="gl-pill-badge">
-                    <span className="gl-live-dot" aria-hidden="true" />
-                    <span>{t.heroBadge(branches.length, branchLabel)}</span>
-                  </div>
-                  <div className={`gl-status-badge ${openStatus.isOpen ? "open" : "closed"}`}>
-                    <span className="gl-status-dot" aria-hidden="true" />
-                    <span>{lang === "en" ? openStatus.labelEn : openStatus.labelBm}</span>
-                  </div>
-                </div>
-
                 <h1 className="gl-h1">
                   {t.heroTitleLine1}
                   <br />
@@ -350,7 +337,12 @@ export function ClinicWebsite({ branches, hoursText, paymentText, faqCount }: Pr
                     />
                   </div>
                   <div className="gl-svc-body">
-                    <h3>{svc.title}</h3>
+                    <div className="gl-svc-head-row">
+                      <h3>{svc.title}</h3>
+                      <span className="gl-price-tag tabular">
+                        {lang === "en" ? `From ${servicePrices[idx] ?? ""}` : `Bermula ${servicePrices[idx] ?? ""}`}
+                      </span>
+                    </div>
                     <p>{svc.desc}</p>
                     <span className="gl-teal-link">
                       {t.servicesAskLink} <Chevron />
@@ -359,8 +351,6 @@ export function ClinicWebsite({ branches, hoursText, paymentText, faqCount }: Pr
                 </button>
               ))}
             </div>
-
-            <PriceCalculator onBookPrompt={openWithPrompt} />
           </div>
         </section>
 

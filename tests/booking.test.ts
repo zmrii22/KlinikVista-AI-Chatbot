@@ -34,10 +34,14 @@ describe("Booking validation", () => {
     expect(matchService("cabut gigi").ok).toBe(false);
   });
 
-  it("rejects Sundays and past dates", () => {
+  it("rejects Sundays, Malaysian public holidays, and past dates", () => {
     const today = { iso: "2026-12-18", weekday: "Friday", minutes: 600, time: "10:00" };
     // 2026-12-20 is a Sunday
     expect(validateDate("2026-12-20", today).ok).toBe(false);
+    // 2026-12-25 is Hari Krismas (Malaysian Public Holiday)
+    const xmas = validateDate("2026-12-25", today);
+    expect(xmas.ok).toBe(false);
+    if (!xmas.ok) expect(xmas.error.ms).toContain("Hari Krismas");
     // Past date
     expect(validateDate("2026-12-17", today).ok).toBe(false);
     // Valid Saturday

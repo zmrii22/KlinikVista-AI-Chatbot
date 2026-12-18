@@ -109,6 +109,16 @@ export function validateDate(iso: string, today = todayInClinic()): Result<strin
   if (!CLINIC.hours[date.getUTCDay()]) {
     return { ok: false, error: { ms: "Klinik tutup pada hari Ahad. Sila pilih hari Isnin hingga Sabtu.", en: "The clinic is closed on Sundays. Please choose Monday to Saturday." } };
   }
+  const holiday = CLINIC.publicHolidays[iso.trim()];
+  if (holiday) {
+    return {
+      ok: false,
+      error: {
+        ms: `Klinik tutup pada cuti umum (${holiday}). Sila pilih tarikh lain.`,
+        en: `The clinic is closed on public holidays (${holiday}). Please choose another date.`,
+      },
+    };
+  }
   if (diffDays === 0 && today.minutes >= closingMinutes(date.getUTCDay())) {
     return { ok: false, error: { ms: "Klinik sudah tutup untuk hari ini. Sila pilih tarikh lain.", en: "The clinic has closed for today. Please choose another date." } };
   }
