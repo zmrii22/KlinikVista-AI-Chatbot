@@ -14,6 +14,12 @@ const BookingSubmitSchema = z.object({
   service: z.string().trim().min(1),
   date: z.string().trim().min(1),
   idempotencyKey: z.string().trim().min(8).max(64),
+  patientEmail: z
+    .string()
+    .trim()
+    .email("Format e-mel tidak sah.")
+    .optional()
+    .or(z.literal("")),
 });
 
 export async function POST(req: Request) {
@@ -62,22 +68,19 @@ export async function POST(req: Request) {
   }
 
   try {
+    // Check fasting prep reminder before saving so it can also be included in the patient receipt email
+    let prepNote: { id: number; text: string } | null = null;
+    if (validated.fields.service === "Medical checkup asas") {
+      const fastingRow = liveFaq.find((e) => /puasa|fasting/.test(normalise(`${e.question} ${e.answer}`)));
+      if (fastingRow) prepNote = { id: fastingRow.id, text: fastingRow.answer };
+    }
+
     const receipt = await appendBooking({
       ...validated.fields,
       idempotencyKey: parsed.data.idempotencyKey,
+      patientEmail: parsed.data.patientEmail || undefined,
+      prepNoteText: prepNote?.text,
     });
-
-    // If the patient booked a medical checkup, attach the fasting reminder straight from the live FAQ
-    let prepNote: { id: number; text: string } | null = null;
-    if (validated.fields.service === "Medical checkup asas") {
-      try {
-        const faq = await getFaq();
-        const fastingRow = faq.entries.find((e) => /puasa|fasting/.test(normalise(`${e.question} ${e.answer}`)));
-        if (fastingRow) prepNote = { id: fastingRow.id, text: fastingRow.answer };
-      } catch {
-        // Non-critical: booking is already saved
-      }
-    }
 
     return NextResponse.json({ ok: true, ...receipt, prepNote });
   } catch (err) {

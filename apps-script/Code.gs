@@ -89,11 +89,15 @@ function generateRefCode() {
 }
 
 function ensureBookingExtraHeaders(sheet) {
-  if (!sheet.getRange(1, 8).getValue()) {
-    sheet.getRange(1, 8).setValue("Kod Rujukan").setFontWeight("bold");
+  var h1 = sheet.getRange(1, 8);
+  var i1 = sheet.getRange(1, 9);
+  var headerBg = sheet.getRange(1, 7).getBackground() || "#1E564D";
+  var headerFg = sheet.getRange(1, 7).getFontColor() || "#FFFFFF";
+  if (String(h1.getValue()).trim() !== "Kod Rujukan") {
+    h1.setValue("Kod Rujukan").setFontWeight("bold").setBackground(headerBg).setFontColor(headerFg);
   }
-  if (!sheet.getRange(1, 9).getValue()) {
-    sheet.getRange(1, 9).setValue("Masa Kemas Kini").setFontWeight("bold");
+  if (String(i1.getValue()).trim() !== "Masa Kemas Kini") {
+    i1.setValue("Masa Kemas Kini").setFontWeight("bold").setBackground(headerBg).setFontColor(headerFg);
   }
 }
 
@@ -139,7 +143,7 @@ function handleBooking(p) {
     if (idemKey) cache.put(idemKey, JSON.stringify(result), 600);
 
     try {
-      notifyStaffNewBooking({
+      var bookingInfo = {
         row: rowNum,
         refCode: refCode,
         savedAt: now,
@@ -148,7 +152,13 @@ function handleBooking(p) {
         branch: String(p.branch || ""),
         service: String(p.service || ""),
         date: String(p.date || ""),
-      });
+        patientEmail: String(p.patientEmail || "").trim(),
+        prepNoteText: String(p.prepNoteText || "").trim(),
+      };
+      notifyStaffNewBooking(bookingInfo);
+      if (bookingInfo.patientEmail) {
+        notifyPatientReceipt(bookingInfo);
+      }
     } catch (_) {}
 
     return jsonOut(result);
@@ -602,6 +612,69 @@ function notifyStaffNewBooking(b) {
       muteHttpExceptions: true,
     });
   }
+}
+
+/** Sends a branded receipt email to the patient when they provide an optional email address */
+function notifyPatientReceipt(b) {
+  var props = PropertiesService.getScriptProperties();
+  var appUrl = (props.getProperty("APP_URL") || DEFAULT_APP_URL).replace(/\/$/, "");
+  var changeUrl = appUrl + "/chat?ref=" + encodeURIComponent(b.refCode);
+
+  var prepHtml = b.prepNoteText
+    ? '<div style="margin:14px 0;padding:12px 14px;border-radius:10px;background:#FFFBEB;border:1px solid #FDE68A;font-size:13px;color:#78350F;">' +
+      '<strong>Persediaan Medical Checkup (FAQ #12):</strong> ' + escHtml(b.prepNoteText) +
+      '</div>'
+    : "";
+
+  var plain =
+    "Terima kasih, " + b.name + "!\n\n" +
+    "Permintaan temu janji anda di KlinikVista telah direkodkan:\n" +
+    "Kod Rujukan: " + b.refCode + "\n" +
+    "Cawangan: " + b.branch + "\n" +
+    "Servis: " + b.service + "\n" +
+    "Tarikh Pilihan: " + b.date + "\n" +
+    "Status: Menunggu pengesahan staf klinik\n\n" +
+    (b.prepNoteText ? "Persediaan: " + b.prepNoteText + "\n\n" : "") +
+    "Staf klinik akan menghubungi anda untuk pengesahan.\n" +
+    "Mohon Tukar Tarikh / Batal: " + changeUrl;
+
+  var html =
+    '<div style="font-family:Segoe UI,Arial,sans-serif;background:#F8FAFC;padding:24px;color:#1E293B;">' +
+    '  <div style="max-width:580px;margin:0 auto;background:#FFFFFF;border-radius:16px;overflow:hidden;border:1px solid #E2E8F0;box-shadow:0 4px 16px rgba(15,118,110,0.08);">' +
+    '    <div style="background:#0F766E;color:#FFFFFF;padding:22px 26px;">' +
+    '      <div style="font-size:20px;font-weight:700;letter-spacing:-0.02em;">+ KlinikVista</div>' +
+    '      <div style="font-size:13px;opacity:0.92;margin-top:3px;">Resit Permintaan Temu Janji Anda</div>' +
+    '    </div>' +
+    '    <div style="padding:24px 26px;">' +
+    '      <p style="margin:0 0 12px;font-size:15px;">Salam sejahtera <strong>' + escHtml(b.name) + '</strong>,</p>' +
+    '      <p style="margin:0 0 16px;font-size:14px;color:#475569;">Permintaan temu janji anda telah direkodkan. Staf klinik kami akan menghubungi anda tidak lama lagi untuk pengesahan muktamad.</p>' +
+    '      <div style="background:#F0FDFA;border:1px solid #99F6E4;border-radius:12px;padding:12px 16px;margin-bottom:16px;">' +
+    '        <div style="font-size:11.5px;color:#0F766E;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;">Kod Rujukan Anda</div>' +
+    '        <div style="font-family:monospace;font-size:22px;font-weight:800;color:#0F766E;margin-top:2px;">' + escHtml(b.refCode) + '</div>' +
+    '      </div>' +
+    '      <table style="width:100%;border-collapse:collapse;font-size:14px;margin-bottom:16px;">' +
+    '        <tr><td style="padding:8px 0;color:#64748B;width:130px;border-bottom:1px solid #F1F5F9;">Cawangan</td><td style="padding:8px 0;font-weight:600;border-bottom:1px solid #F1F5F9;">' + escHtml(b.branch) + '</td></tr>' +
+    '        <tr><td style="padding:8px 0;color:#64748B;border-bottom:1px solid #F1F5F9;">Servis</td><td style="padding:8px 0;font-weight:600;border-bottom:1px solid #F1F5F9;">' + escHtml(b.service) + '</td></tr>' +
+    '        <tr><td style="padding:8px 0;color:#64748B;border-bottom:1px solid #F1F5F9;">Tarikh Pilihan</td><td style="padding:8px 0;font-weight:700;color:#0F766E;border-bottom:1px solid #F1F5F9;">' + escHtml(b.date) + '</td></tr>' +
+    '        <tr><td style="padding:8px 0;color:#64748B;">Status</td><td style="padding:8px 0;font-weight:600;color:#B45309;">Menunggu pengesahan staf</td></tr>' +
+    '      </table>' +
+    prepHtml +
+    '      <p style="margin:12px 0 16px;font-size:12.5px;color:#64748B;">Perlu tukar tarikh atau batal? Tiada caj jika dimaklumkan sekurang-kurangnya 24 jam sebelum temu janji (caj RM20 jika kurang 24 jam).</p>' +
+    '      <div>' +
+    '        <a href="' + changeUrl + '" style="display:inline-block;background:#0F766E;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:13.5px;padding:10px 18px;border-radius:999px;margin-right:8px;margin-bottom:8px;">Tukar Tarikh / Batal</a>' +
+    '        <a href="' + appUrl + '" style="display:inline-block;background:#F1F5F9;color:#334155;text-decoration:none;font-weight:600;font-size:13.5px;padding:10px 16px;border-radius:999px;margin-bottom:8px;">Laman KlinikVista</a>' +
+    '      </div>' +
+    '    </div>' +
+    clinicEmailFooterHtml() +
+    '  </div>' +
+    '</div>';
+
+  MailApp.sendEmail({
+    to: b.patientEmail,
+    subject: "[KlinikVista] Resit Permintaan Temu Janji [" + b.refCode + "] — " + b.date,
+    body: plain,
+    htmlBody: html,
+  });
 }
 
 function notifyStaffChangeRequest(c) {

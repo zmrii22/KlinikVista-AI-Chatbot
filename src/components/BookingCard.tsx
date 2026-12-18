@@ -30,6 +30,7 @@ export function BookingCard({ fields, idempotencyKey, bookingEnabled, onConfirme
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<ConfirmedReceipt | null>(null);
   const [copied, setCopied] = useState(false);
+  const [patientEmail, setPatientEmail] = useState("");
 
   function downloadIcs() {
     if (!fields.date) return;
@@ -92,7 +93,11 @@ export function BookingCard({ fields, idempotencyKey, bookingEnabled, onConfirme
       const res = await fetch("/api/booking", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...fields, idempotencyKey }),
+        body: JSON.stringify({
+          ...fields,
+          idempotencyKey,
+          patientEmail: patientEmail.trim() || undefined,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -184,6 +189,19 @@ export function BookingCard({ fields, idempotencyKey, bookingEnabled, onConfirme
         <dt>Tarikh</dt>
         <dd>{fields.date ? formatDateMs(fields.date) : "-"}</dd>
       </dl>
+
+      <label style={{ display: "flex", flexDirection: "column", gap: 4, marginBottom: 14, fontSize: 12.5, color: "var(--ink-secondary)" }}>
+        <span>{isEn ? "Email (optional — receive receipt & Ref Code)" : "E-mel (pilihan — terima salinan resit & Kod Rujukan)"}</span>
+        <input
+          type="email"
+          className="mg-input"
+          style={{ height: 36, fontSize: 13.5 }}
+          value={patientEmail}
+          onChange={(e) => setPatientEmail(e.target.value)}
+          placeholder="nama@contoh.com"
+          disabled={submitting}
+        />
+      </label>
 
       <div className="booking-actions">
         <button

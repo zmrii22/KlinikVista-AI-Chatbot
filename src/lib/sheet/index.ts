@@ -20,6 +20,8 @@ export type BookingRow = {
   service: string;
   date: string;
   idempotencyKey: string;
+  patientEmail?: string;
+  prepNoteText?: string;
 };
 
 export type LogRow = {
