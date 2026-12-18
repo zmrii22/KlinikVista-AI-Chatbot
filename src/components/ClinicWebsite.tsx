@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { ChatApp } from "./ChatApp";
-import { AiSupportIcon, ClinicMark } from "./Icons";
+import { AiSupportIcon, CalendarIcon, CheckIcon, ClinicMark } from "./Icons";
 
 /* ------------------------------------------------------------------ */
 /* Static content                                                      */
@@ -39,49 +39,62 @@ const SERVICES: ServiceCard[] = [
   },
 ];
 
-const BRANCH_PHOTOS = ["/images/clinic-kuching-central.jpg", "/images/clinic-tabuan-jaya.jpg", "/images/clinic-miri.jpg"];
+const BRANCH_PHOTOS = [
+  "/images/clinic-kuching-central.jpg",
+  "/images/clinic-tabuan-jaya.jpg",
+  "/images/clinic-miri.jpg",
+];
 
 /* ------------------------------------------------------------------ */
-/* Inline line icons (1.6px stroke, Lucide geometry)                   */
+/* Inline line icons (1.75px stroke)                                   */
 /* ------------------------------------------------------------------ */
 
-const stroke = { stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, fill: "none" };
+const stroke = {
+  stroke: "currentColor",
+  strokeWidth: 1.75,
+  strokeLinecap: "round" as const,
+  strokeLinejoin: "round" as const,
+  fill: "none",
+};
 
 const PinIcon = () => (
-  <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" {...stroke}>
+  <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" {...stroke}>
     <path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 0 1 16 0Z" />
     <circle cx="12" cy="10" r="3" />
   </svg>
 );
+
 const ClockIcon = () => (
-  <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" {...stroke}>
+  <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" {...stroke}>
     <circle cx="12" cy="12" r="9" />
     <path d="M12 7v5l3 2" />
   </svg>
 );
-const QrIcon = () => (
-  <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" {...stroke}>
-    <rect x="3" y="3" width="7" height="7" rx="1.5" />
-    <rect x="14" y="3" width="7" height="7" rx="1.5" />
-    <rect x="3" y="14" width="7" height="7" rx="1.5" />
-    <path d="M14 14h3v3M21 14v.01M14 21h.01M17.5 17.5H21V21h-3.5" />
+
+const CardPayIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" {...stroke}>
+    <rect x="3" y="5" width="18" height="14" rx="2.5" />
+    <path d="M3 10h18M7 15h4" />
   </svg>
 );
+
 const SirenIcon = () => (
-  <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" {...stroke}>
+  <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" {...stroke}>
     <path d="M7 18v-6a5 5 0 0 1 10 0v6" />
     <path d="M5 21a1 1 0 0 1-1-1v-1a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v1a1 1 0 0 1-1 1Z" />
     <path d="M21 12h1M18.5 4.5 18 5M2 12h1M12 2v1M4.93 4.93l.71.71" />
   </svg>
 );
+
+const ChatBubbleIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" {...stroke}>
+    <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z" />
+  </svg>
+);
+
 const Chevron = () => (
   <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" {...stroke} strokeWidth={2.2}>
     <path d="m9 6 6 6-6 6" />
-  </svg>
-);
-const Spark = () => (
-  <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M12 2.5 14 9l6.5 2L14 13l-2 6.5L10 13 3.5 11 10 9Z" fill="currentColor" />
   </svg>
 );
 
@@ -89,21 +102,12 @@ const Spark = () => (
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
 
-/** "Isnin hingga Jumaat, 9 pagi hingga 9 malam. Sabtu, ..." -> separate lines for the bento card. */
-function splitHours(text: string): string[] {
+function splitSentences(text: string, max: number): string[] {
   return text
     .split(/\.\s+/)
     .map((s) => s.replace(/\.$/, "").trim())
     .filter(Boolean)
-    .slice(0, 3);
-}
-
-function splitPayment(text: string): string[] {
-  return text
-    .split(/\.\s+/)
-    .map((s) => s.replace(/\.$/, "").trim())
-    .filter(Boolean)
-    .slice(0, 2);
+    .slice(0, max);
 }
 
 /* ------------------------------------------------------------------ */
@@ -116,7 +120,6 @@ export function ClinicWebsite({ branches, hoursText, paymentText, faqCount }: Pr
   const [chatOpen, setChatOpen] = useState(false);
   const [queuedPrompt, setQueuedPrompt] = useState<{ id: number; text: string } | null>(null);
 
-  // Close the floating assistant with Escape.
   useEffect(() => {
     if (!chatOpen) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setChatOpen(false);
@@ -130,131 +133,182 @@ export function ClinicWebsite({ branches, hoursText, paymentText, faqCount }: Pr
   }
 
   const branchLabel = branches.join(" & ");
-  const hoursLines = splitHours(hoursText);
-  const paymentLines = splitPayment(paymentText);
+  const hoursLines = splitSentences(hoursText, 3);
+  const paymentLines = splitSentences(paymentText, 2);
+  const primaryBranch = branches[0] ?? "Shah Alam";
 
   return (
-    <div className="ap">
-      {/* ---------------- Navbar ---------------- */}
-      <header className="ap-nav">
-        <div className="ap-container ap-nav-inner">
-          <a href="#top" className="ap-logo" aria-label="KlinikVista, ke atas">
-            <span className="ap-logo-mark">
-              <ClinicMark size={14} />
+    <div className="gl">
+      {/* Ambient soft mint/teal orbs behind glass surfaces */}
+      <div className="gl-orb gl-orb-hero-left" aria-hidden="true" />
+      <div className="gl-orb gl-orb-hero-right" aria-hidden="true" />
+      <div className="gl-orb gl-orb-svc" aria-hidden="true" />
+      <div className="gl-orb gl-orb-branch" aria-hidden="true" />
+
+      {/* ---------------- Sticky Frosted Navbar ---------------- */}
+      <header className="gl-nav">
+        <div className="gl-wrap gl-nav-inner">
+          <a href="#top" className="gl-logo" aria-label="KlinikVista, ke atas">
+            <span className="gl-logo-mark">
+              <ClinicMark size={15} />
             </span>
-            KlinikVista
+            <span>KlinikVista</span>
           </a>
 
-          <nav className="ap-nav-links" aria-label="Navigasi utama">
+          <nav className="gl-nav-links" aria-label="Navigasi utama">
             <a href="#servis">Servis</a>
             <a href="#cawangan">Cawangan</a>
             <Link href="/chat">Chat Skrin Penuh</Link>
           </nav>
 
-          <div className="ap-nav-right">
-            <button type="button" className="ap-pill ap-pill-sm" onClick={() => setChatOpen(true)}>
-              <Spark />
-              Tanya AI
+          <div className="gl-nav-right">
+            <button type="button" className="gl-btn gl-btn-sm" onClick={() => setChatOpen(true)}>
+              <ChatBubbleIcon />
+              <span>Tanya AI</span>
             </button>
-            <span className="ap-lang" title="Bahasa Malaysia">
+            <span className="gl-lang" title="Bahasa Malaysia">
               BM
             </span>
           </div>
         </div>
       </header>
 
-      <main id="top">
-        {/* ---------------- Hero ---------------- */}
-        <section className="ap-hero">
-          <div className="ap-container">
-            <h1 className="ap-h1">
-              Rawatan klinik moden.
-              <br />
-              Ditempah dalam seminit.
-            </h1>
-            <p className="ap-hero-sub">
-              {branchLabel} · Disegerakkan secara langsung dengan Pembantu AI KlinikVista.
-            </p>
-            <div className="ap-hero-cta">
-              <button type="button" className="ap-pill" onClick={() => openWithPrompt("Saya nak buat temu janji")}>
-                Tempah Temu Janji AI
-              </button>
-              <a href="#servis" className="ap-link">
-                Lihat Servis &amp; Harga <Chevron />
-              </a>
-            </div>
+      <main id="top" className="gl-main">
+        {/* ---------------- Split Hero ---------------- */}
+        <section className="gl-hero">
+          <div className="gl-wrap">
+            <div className="gl-hero-grid">
+              <div className="gl-hero-copy">
+                <div className="gl-pill-badge">
+                  <span className="gl-live-dot" aria-hidden="true" />
+                  <span>
+                    {branches.length} Cawangan Aktif · {branchLabel}
+                  </span>
+                </div>
 
-            {/* Showcase: clinic photo + phone mockup of the assistant */}
-            <div className="ap-showcase">
-              <div className="ap-showcase-photo">
-                <Image
-                  src="/images/family-care.jpg"
-                  alt="Doktor KlinikVista sedang berbincang dengan pesakit"
-                  fill
-                  priority
-                  sizes="(max-width: 900px) 100vw, 640px"
-                  style={{ objectFit: "cover" }}
-                />
-              </div>
-              <div className="ap-showcase-side">
-                <div className="ap-phone" aria-hidden="true">
-                  <div className="ap-phone-notch" />
-                  <div className="ap-phone-status">
-                    <span>9:41</span>
-                  </div>
-                  <div className="ap-phone-head">
-                    <span className="ap-phone-avatar">
-                      <AiSupportIcon size={13} />
-                    </span>
-                    <div>
-                      <strong>KlinikVista AI</strong>
-                      <span>
-                        <i className="ap-dot" /> Aktif
-                      </span>
-                    </div>
-                  </div>
-                  <div className="ap-phone-body">
-                    <p className="ap-bub ap-bub-in">Cawangan mana pilihan anda, {branches[0] ?? "Shah Alam"} atau {branches[1] ?? "Klang"}?</p>
-                    <p className="ap-bub ap-bub-out">{branches[0] ?? "Shah Alam"}, Isnin 10:00 pagi</p>
-                    <p className="ap-bub ap-bub-in">
-                      Permintaan temu janji direkodkan. Staf kami akan menghubungi anda untuk pengesahan.
-                    </p>
-                    <p className="ap-bub ap-bub-ok">Disimpan · Isnin, 10:00</p>
-                  </div>
+                <h1 className="gl-h1">
+                  Rawatan klinik moden.
+                  <br />
+                  Ditempah dalam seminit.
+                </h1>
+
+                <p className="gl-lede">
+                  Semak harga servis, syarat berpuasa, diskaun kumpulan dan buat permintaan temu
+                  janji terus melalui Pembantu AI KlinikVista.
+                </p>
+
+                <div className="gl-hero-cta">
+                  <button
+                    type="button"
+                    className="gl-btn"
+                    onClick={() => openWithPrompt("Saya nak buat temu janji")}
+                  >
+                    <CalendarIcon size={16} />
+                    <span>Tempah Temu Janji AI</span>
+                  </button>
+                  <a href="#servis" className="gl-btn-glass">
+                    Lihat Servis &amp; Harga
+                  </a>
+                </div>
+
+                <div className="gl-trust-row">
+                  <span>
+                    <CheckIcon size={14} /> Tiada caj tersembunyi
+                  </span>
+                  <span>
+                    <CheckIcon size={14} /> Doktor bertauliah
+                  </span>
+                  <span>
+                    <CheckIcon size={14} /> {faqCount} FAQ disegerakkan
+                  </span>
                 </div>
               </div>
+
+              <div className="gl-hero-media">
+                <div className="gl-hero-photo">
+                  <Image
+                    src="/images/family-care.jpg"
+                    alt="Konsultasi pesakit bersama doktor di KlinikVista"
+                    fill
+                    priority
+                    sizes="(max-width: 960px) 100vw, 560px"
+                    style={{ objectFit: "cover" }}
+                  />
+                </div>
+
+                {/* Floating frosted-glass AI booking card */}
+                <aside className="gl-float-card" aria-label="Pratonton Pembantu AI KlinikVista">
+                  <div className="gl-float-head">
+                    <span className="gl-float-title">
+                      <AiSupportIcon size={15} />
+                      <span>Pembantu AI KlinikVista</span>
+                    </span>
+                    <span className="gl-live-dot" aria-hidden="true" />
+                  </div>
+                  <p className="gl-float-text">
+                    Temu janji di cawangan {primaryBranch} pada Isnin, 10:00 pagi sedia untuk disemak.
+                  </p>
+                  <div className="gl-float-actions">
+                    <button
+                      type="button"
+                      className="gl-btn gl-btn-xs"
+                      onClick={() => openWithPrompt(`Saya nak buat temu janji di cawangan ${primaryBranch}`)}
+                    >
+                      Sahkan Temu Janji
+                    </button>
+                    <button
+                      type="button"
+                      className="gl-btn-glass gl-btn-xs"
+                      onClick={() => openWithPrompt("Bila waktu operasi klinik?")}
+                    >
+                      Ubah Masa
+                    </button>
+                  </div>
+                  <div className="gl-float-foot">
+                    <CheckIcon size={13} />
+                    <span>Disimpan ke Sheet · Menunggu pengesahan staf</span>
+                  </div>
+                </aside>
+              </div>
             </div>
 
-            {/* Quick info bento */}
-            <div className="ap-info-grid">
-              <article className="ap-info">
-                <span className="ap-info-ic">
+            {/* ---------------- 4-Column Frosted Info Bar ---------------- */}
+            <div className="gl-info-grid">
+              <article className="gl-info-card">
+                <span className="gl-ic-badge">
                   <PinIcon />
                 </span>
                 <h3>Cawangan</h3>
-                <p>{branchLabel}</p>
+                <p className="gl-info-strong">{branchLabel}</p>
                 <p>{branches.length} cawangan aktif</p>
               </article>
-              <article className="ap-info">
-                <span className="ap-info-ic">
+
+              <article className="gl-info-card">
+                <span className="gl-ic-badge">
                   <ClockIcon />
                 </span>
                 <h3>Waktu Operasi</h3>
-                {hoursLines.map((l) => (
-                  <p key={l}>{l}</p>
+                {hoursLines.map((line, i) => (
+                  <p key={line} className={i === 0 ? "gl-info-strong" : undefined}>
+                    {line}
+                  </p>
                 ))}
               </article>
-              <article className="ap-info">
-                <span className="ap-info-ic">
-                  <QrIcon />
+
+              <article className="gl-info-card">
+                <span className="gl-ic-badge">
+                  <CardPayIcon />
                 </span>
                 <h3>Pembayaran</h3>
-                {paymentLines.map((l) => (
-                  <p key={l}>{l}</p>
+                {paymentLines.map((line, i) => (
+                  <p key={line} className={i === 0 ? "gl-info-strong" : undefined}>
+                    {line}
+                  </p>
                 ))}
               </article>
-              <a href="tel:999" className="ap-info ap-info-danger">
-                <span className="ap-info-ic">
+
+              <a href="tel:999" className="gl-info-card gl-info-danger">
+                <span className="gl-ic-badge gl-ic-danger">
                   <SirenIcon />
                 </span>
                 <h3>Kecemasan 999</h3>
@@ -264,26 +318,39 @@ export function ClinicWebsite({ branches, hoursText, paymentText, faqCount }: Pr
           </div>
         </section>
 
-        {/* ---------------- Services ---------------- */}
-        <section id="servis" className="ap-section">
-          <div className="ap-container">
-            <header className="ap-section-head">
+        {/* ---------------- Servis Klinik 2×2 Frosted Grid ---------------- */}
+        <section id="servis" className="gl-section">
+          <div className="gl-wrap">
+            <header className="gl-section-head">
               <h2>Servis Klinik</h2>
-              <p>Klik mana-mana servis untuk menyemak harga terkini atau menempah melalui Pembantu AI.</p>
+              <p>
+                Klik mana-mana servis untuk menyemak harga terkini atau menempah melalui Pembantu AI.
+              </p>
             </header>
 
-            <div className="ap-svc-grid">
+            <div className="gl-svc-grid">
               {SERVICES.map((svc) => (
-                <button key={svc.title} type="button" className="ap-svc" onClick={() => openWithPrompt(svc.prompt)}>
-                  <div className="ap-svc-text">
+                <button
+                  key={svc.title}
+                  type="button"
+                  className="gl-svc-card"
+                  onClick={() => openWithPrompt(svc.prompt)}
+                >
+                  <div className="gl-svc-thumb">
+                    <Image
+                      src={svc.image}
+                      alt=""
+                      fill
+                      sizes="(max-width: 640px) 100vw, 136px"
+                      style={{ objectFit: "cover" }}
+                    />
+                  </div>
+                  <div className="gl-svc-body">
                     <h3>{svc.title}</h3>
                     <p>{svc.desc}</p>
-                    <span className="ap-link">
+                    <span className="gl-teal-link">
                       Tanya harga &amp; tempah <Chevron />
                     </span>
-                  </div>
-                  <div className="ap-svc-photo">
-                    <Image src={svc.image} alt="" fill sizes="(max-width: 640px) 90vw, 200px" style={{ objectFit: "cover" }} />
                   </div>
                 </button>
               ))}
@@ -291,32 +358,32 @@ export function ClinicWebsite({ branches, hoursText, paymentText, faqCount }: Pr
           </div>
         </section>
 
-        {/* ---------------- Branches ---------------- */}
-        <section id="cawangan" className="ap-section ap-section-tight">
-          <div className="ap-container">
-            <header className="ap-section-head">
+        {/* ---------------- Cawangan Kami 2-Column Frosted Grid ---------------- */}
+        <section id="cawangan" className="gl-section">
+          <div className="gl-wrap">
+            <header className="gl-section-head">
               <h2>Cawangan Kami</h2>
               <p>Senarai cawangan disegerakkan terus daripada Google Sheet FAQ rasmi klinik.</p>
             </header>
 
-            <div className="ap-branch-grid">
+            <div className="gl-branch-grid">
               {branches.map((branch, idx) => (
-                <article key={branch} className="ap-branch">
-                  <div className="ap-branch-photo">
+                <article key={branch} className="gl-branch-card">
+                  <div className="gl-branch-photo">
                     <Image
                       src={BRANCH_PHOTOS[idx % BRANCH_PHOTOS.length]}
                       alt={`Cawangan KlinikVista ${branch}`}
                       fill
-                      sizes="(max-width: 760px) 100vw, 500px"
+                      sizes="(max-width: 760px) 100vw, 540px"
                       style={{ objectFit: "cover" }}
                     />
                   </div>
-                  <div className="ap-branch-body">
+                  <div className="gl-branch-body">
                     <h3>KlinikVista {branch}</h3>
                     <p>{hoursLines.join(" · ")}</p>
                     <button
                       type="button"
-                      className="ap-pill ap-pill-sm"
+                      className="gl-btn gl-btn-full"
                       onClick={() => openWithPrompt(`Saya nak buat temu janji di cawangan ${branch}`)}
                     >
                       Tempah di {branch}
@@ -329,27 +396,37 @@ export function ClinicWebsite({ branches, hoursText, paymentText, faqCount }: Pr
         </section>
       </main>
 
-      {/* ---------------- Footer ---------------- */}
-      <footer className="ap-footer">
-        <div className="ap-container ap-footer-inner">
+      {/* ---------------- Minimal Frosted Footer ---------------- */}
+      <footer className="gl-footer">
+        <div className="gl-wrap gl-footer-inner">
           <p>
-            KlinikVista · Sistem demo penilaian teknikal (data rekaan sepenuhnya) · {faqCount} FAQ langsung dari Google Sheet.
+            KlinikVista · Sistem demo penilaian teknikal (data rekaan sepenuhnya) · {faqCount} FAQ
+            langsung.
           </p>
-          <a href="tel:999" className="ap-footer-sos">
+          <a href="tel:999" className="gl-footer-sos">
             Kecemasan: Hubungi 999
           </a>
         </div>
       </footer>
 
-      {/* ---------------- Floating AI assistant ---------------- */}
+      {/* ---------------- Floating Frosted Teal AI Trigger / Chat Widget ---------------- */}
       {chatOpen ? (
         <div className="widget-frame" role="dialog" aria-label="Pembantu AI KlinikVista">
-          <ChatApp mode="widget" queuedPrompt={queuedPrompt} onCloseWidget={() => setChatOpen(false)} />
+          <ChatApp
+            mode="widget"
+            queuedPrompt={queuedPrompt}
+            onCloseWidget={() => setChatOpen(false)}
+          />
         </div>
       ) : (
-        <button type="button" className="ap-fab" onClick={() => setChatOpen(true)} aria-label="Buka Pembantu AI KlinikVista">
-          <span className="ap-fab-dot" aria-hidden="true" />
-          KlinikVista AI
+        <button
+          type="button"
+          className="gl-fab"
+          onClick={() => setChatOpen(true)}
+          aria-label="Buka Pembantu AI KlinikVista"
+        >
+          <span className="gl-fab-dot" aria-hidden="true" />
+          <span>KlinikVista AI</span>
         </button>
       )}
     </div>

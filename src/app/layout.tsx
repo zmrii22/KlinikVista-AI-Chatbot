@@ -1,7 +1,14 @@
 import type { Metadata, Viewport } from "next";
-import { Source_Sans_3, JetBrains_Mono } from "next/font/google";
+import { Plus_Jakarta_Sans, Source_Sans_3, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import "./site.css";
+
+const jakarta = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  weight: ["500", "600", "700", "800"],
+  variable: "--font-jakarta",
+  display: "swap",
+});
 
 const sans = Source_Sans_3({
   subsets: ["latin"],
@@ -31,7 +38,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ms" className={`${sans.variable} ${mono.variable}`}>
+    <html lang="ms" className={`${jakarta.variable} ${sans.variable} ${mono.variable}`}>
       <body>{children}</body>
     </html>
   );
