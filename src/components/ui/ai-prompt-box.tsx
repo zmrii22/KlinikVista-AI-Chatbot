@@ -2,8 +2,7 @@
 
 import * as React from "react";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
-import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ArrowUp, Mic, MicOff, Square, X } from "lucide-react";
+import { ArrowUp, Mic, MicOff, Square } from "lucide-react";
 import { motion } from "framer-motion";
 
 const cn = (...classes: (string | undefined | null | false)[]) => classes.filter(Boolean).join(" ");
@@ -349,34 +348,3 @@ export const PromptInputBox = React.forwardRef<HTMLDivElement, PromptInputBoxPro
   },
 );
 PromptInputBox.displayName = "PromptInputBox";
-
-/* ---------- Optional Preview Dialog (Radix + Framer Motion) ---------- */
-export function ImagePreviewDialog({
-  imageUrl,
-  onClose,
-}: {
-  imageUrl: string | null;
-  onClose: () => void;
-}) {
-  if (!imageUrl) return null;
-  return (
-    <DialogPrimitive.Root open={!!imageUrl} onOpenChange={(open) => !open && onClose()}>
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="kv-dialog-overlay" />
-        <DialogPrimitive.Content className="kv-dialog-content">
-          <DialogPrimitive.Title className="sr-only">Preview</DialogPrimitive.Title>
-          <motion.img
-            initial={{ opacity: 0, scale: 0.96 }}
-            animate={{ opacity: 1, scale: 1 }}
-            src={imageUrl}
-            alt="Preview"
-            style={{ maxWidth: "100%", maxHeight: "80vh", borderRadius: 16 }}
-          />
-          <DialogPrimitive.Close className="kv-dialog-close" aria-label="Close">
-            <X size={18} />
-          </DialogPrimitive.Close>
-        </DialogPrimitive.Content>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
-  );
-}
