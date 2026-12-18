@@ -623,6 +623,33 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
                     </div>
                   )}
 
+                  {m.role === "assistant" &&
+                    (m.sources?.some((s) => /batal|tukar tarikh/i.test(`${s.question} ${s.answer}`)) ||
+                      /kod rujukan|mohon tukar|request change/i.test(m.text)) && (
+                      <div style={{ marginTop: 8 }}>
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          style={{
+                            fontSize: 12.5,
+                            padding: "7px 13px",
+                            borderColor: "rgba(15, 118, 110, 0.35)",
+                            color: "var(--accent)",
+                            background: "rgba(240, 253, 250, 0.9)",
+                            fontWeight: 600,
+                          }}
+                          onClick={() => setChangeOpen(true)}
+                        >
+                          <Calendar size={14} />
+                          <span>
+                            {lang === "en"
+                              ? "Request Change / Cancel (Phone + Ref Code)"
+                              : "Mohon Tukar Tarikh / Batal (Telefon + Kod Rujukan)"}
+                          </span>
+                        </button>
+                      </div>
+                    )}
+
                   {m.bookingReady && m.bookingKey && (
                     <BookingCard
                       fields={m.bookingReady}

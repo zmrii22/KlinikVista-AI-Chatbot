@@ -98,6 +98,21 @@ export async function respond(input: {
     }
   }
 
+  // Never let the model falsely claim an appointment was cancelled/rescheduled via plain chat text
+  if (
+    /(telah|sudah|berjaya)\s+(di)?(batal|tukar|ubah)|has been (cancel|reschedul)|is now cancel|successfully (cancel|reschedul)/i.test(
+      reply,
+    )
+  ) {
+    const cancelFaq = faq.entries.find((e) => /batal|tukar tarikh/i.test(`${e.question} ${e.answer}`));
+    if (cancelFaq && !sources.some((s) => s.id === cancelFaq.id)) sources.push(cancelFaq);
+    kind = "answer";
+    reply =
+      lang === "en"
+        ? "For security, appointments cannot be cancelled or rescheduled through chat text alone. Please click the 'Request Change / Cancel' button below and enter your Phone Number and Reference Code (Kod Rujukan, e.g. KV-XXXXXX) so our clinic staff can verify and update your booking."
+        : "Untuk keselamatan, pembatalan atau penukaran tarikh tidak dilakukan secara automatik melalui teks chat semata-mata. Sila klik butang 'Mohon Tukar / Batal' di bawah dan masukkan Nombor Telefon serta Kod Rujukan anda (cth. KV-XXXXXX) untuk semakan dan pengesahan staf klinik.";
+  }
+
   // 4. Booking: merge model extraction + deterministic hints so lightweight models never drop fields
   const allowedBranches = branchesFromFaq(faq.entries);
   const modelBooking = out.booking ?? {};

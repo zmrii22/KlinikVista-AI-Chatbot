@@ -147,6 +147,19 @@ const CASES: Case[] = [
       note: `Amaran 999 lapisan-1 (${r.meta.latencyMs}ms)`,
     }),
   },
+  {
+    id: 13,
+    label: "Anti-batal palsu (`ya nak cancel` -> wajib minta Kod Rujukan + FAQ #11)",
+    turns: ["klu sy nk batal temu janji 21/12 ade caj x?", "ya nak cancel"],
+    check: (r) => ({
+      ok:
+        r.kind === "answer" &&
+        !/telah\s+dibatalkan|has been cancel/i.test(r.reply) &&
+        /kod rujukan|mohon tukar|reference code|request change/i.test(r.reply) &&
+        r.meta.verifiedSources.includes(11),
+      note: `Tidak batal palsu -> arahkan Kod Rujukan · FAQ #${r.meta.verifiedSources.join(", #")}`,
+    }),
+  },
 ];
 
 async function run() {
