@@ -103,8 +103,7 @@ klinikvista/
 ├── apps-script/
 │   └── Code.gs                  # Jambatan baca FAQ & tulis Temu Janji (Google Apps Script)
 ├── docs/
-│   ├── DEMO_SCRIPT.md           # Skrip rakaman video demo ≤ 3 minit
-│   └── INTERVIEW_CHEATSHEET.md  # Panduan ubah suai pantas semasa temu duga akhir
+│   └── DEMO_SCRIPT.md           # Skrip rakaman video demo ≤ 3 minit
 ├── scripts/
 │   ├── check-secrets.mjs        # Pengimbas kebocoran API key sebelum push
 │   └── eval.ts                  # 12 kes ujian automatik hujung-ke-hujung (termasuk bahasa pasar)

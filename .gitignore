@@ -16,3 +16,6 @@ next-env.d.ts
 Thumbs.db
 .vscode/*
 !.vscode/extensions.json
+
+# Private interview prep notes (kept locally only)
+docs/INTERVIEW_CHEATSHEET.md
