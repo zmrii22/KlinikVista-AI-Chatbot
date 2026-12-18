@@ -2,41 +2,19 @@
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Home, MapPin, MessageSquare, Stethoscope } from "lucide-react";
 import { ChatApp } from "./ChatApp";
 import { AiSupportIcon, CalendarIcon, CheckIcon, ClinicMark } from "./Icons";
+import { LanguageToggle } from "./ui/LanguageToggle";
+import { LiquidNavbar, type LiquidNavItem } from "./ui/liquid-glass-navbar";
+import { useLanguage } from "@/lib/i18n/LanguageContext";
 
-/* ------------------------------------------------------------------ */
-/* Static content                                                      */
-/* ------------------------------------------------------------------ */
-
-type ServiceCard = { title: string; desc: string; image: string; prompt: string };
-
-const SERVICES: ServiceCard[] = [
-  {
-    title: "Konsultasi Doktor",
-    desc: "Pemeriksaan kesihatan umum, rawatan gejala ringan dan rujukan doktor bertauliah.",
-    image: "/images/svc-consultation.jpg",
-    prompt: "Berapa harga konsultasi doktor dan ada caj tambahan waktu malam?",
-  },
-  {
-    title: "Medical Checkup Asas",
-    desc: "Saringan kesihatan lengkap termasuk ujian asas dan penerangan keputusan oleh doktor.",
-    image: "/images/svc-screening.jpg",
-    prompt: "Berapa harga medical checkup asas dan perlu berpuasa tak?",
-  },
-  {
-    title: "Vaksin Influenza",
-    desc: "Perlindungan tahunan influenza untuk individu dan keluarga. Diskaun kumpulan tersedia.",
-    image: "/images/svc-vaccination.jpg",
-    prompt: "Berapa harga vaksin influenza dan kalau 3 orang ada diskaun?",
-  },
-  {
-    title: "Ujian Darah & Cuci Luka",
-    desc: "Ujian darah gula & kolesterol serta rawatan cucian luka bersama pemeriksaan doktor.",
-    image: "/images/svc-followup.jpg",
-    prompt: "Berapa harga ujian darah gula kolesterol dan cuci luka?",
-  },
+const SERVICE_IMAGES = [
+  "/images/svc-consultation.jpg",
+  "/images/svc-screening.jpg",
+  "/images/svc-vaccination.jpg",
+  "/images/svc-followup.jpg",
 ];
 
 const BRANCH_PHOTOS = [
@@ -44,10 +22,6 @@ const BRANCH_PHOTOS = [
   "/images/clinic-tabuan-jaya.jpg",
   "/images/clinic-miri.jpg",
 ];
-
-/* ------------------------------------------------------------------ */
-/* Inline line icons (1.75px stroke)                                   */
-/* ------------------------------------------------------------------ */
 
 const stroke = {
   stroke: "currentColor",
@@ -98,10 +72,6 @@ const Chevron = () => (
   </svg>
 );
 
-/* ------------------------------------------------------------------ */
-/* Helpers                                                             */
-/* ------------------------------------------------------------------ */
-
 function splitSentences(text: string, max: number): string[] {
   return text
     .split(/\.\s+/)
@@ -110,14 +80,13 @@ function splitSentences(text: string, max: number): string[] {
     .slice(0, max);
 }
 
-/* ------------------------------------------------------------------ */
-/* Page                                                                */
-/* ------------------------------------------------------------------ */
-
 type Props = { branches: string[]; hoursText: string; paymentText: string; faqCount: number };
 
 export function ClinicWebsite({ branches, hoursText, paymentText, faqCount }: Props) {
+  const router = useRouter();
+  const { lang, t } = useLanguage();
   const [chatOpen, setChatOpen] = useState(false);
+  const [navActive, setNavActive] = useState(0);
   const [queuedPrompt, setQueuedPrompt] = useState<{ id: number; text: string } | null>(null);
 
   useEffect(() => {
@@ -137,38 +106,53 @@ export function ClinicWebsite({ branches, hoursText, paymentText, faqCount }: Pr
   const paymentLines = splitSentences(paymentText, 2);
   const primaryBranch = branches[0] ?? "Shah Alam";
 
+  const navItems: LiquidNavItem[] = [
+    { label: t.navHome, icon: <Home size={15} />, fx: "glow" },
+    { label: t.navServices, icon: <Stethoscope size={15} />, fx: "pop" },
+    { label: t.navBranches, icon: <MapPin size={15} />, fx: "drop" },
+    { label: t.navFullChat, icon: <MessageSquare size={15} />, fx: "wave" },
+  ];
+
+  function handleNavChange(index: number) {
+    setNavActive(index);
+    if (index === 0) window.scrollTo({ top: 0, behavior: "smooth" });
+    else if (index === 1) document.getElementById("servis")?.scrollIntoView({ behavior: "smooth" });
+    else if (index === 2) document.getElementById("cawangan")?.scrollIntoView({ behavior: "smooth" });
+    else if (index === 3) router.push("/chat");
+  }
+
   return (
     <div className="gl">
-      {/* Ambient soft mint/teal orbs behind glass surfaces */}
       <div className="gl-orb gl-orb-hero-left" aria-hidden="true" />
       <div className="gl-orb gl-orb-hero-right" aria-hidden="true" />
       <div className="gl-orb gl-orb-svc" aria-hidden="true" />
       <div className="gl-orb gl-orb-branch" aria-hidden="true" />
 
-      {/* ---------------- Sticky Frosted Navbar ---------------- */}
+      {/* ---------------- Sticky Frosted Navbar + Liquid Glass Pill ---------------- */}
       <header className="gl-nav">
         <div className="gl-wrap gl-nav-inner">
-          <a href="#top" className="gl-logo" aria-label="KlinikVista, ke atas">
+          <a href="#top" className="gl-logo" aria-label="KlinikVista">
             <span className="gl-logo-mark">
               <ClinicMark size={15} />
             </span>
             <span>KlinikVista</span>
           </a>
 
-          <nav className="gl-nav-links" aria-label="Navigasi utama">
-            <a href="#servis">Servis</a>
-            <a href="#cawangan">Cawangan</a>
-            <Link href="/chat">Chat Skrin Penuh</Link>
-          </nav>
+          <div className="gl-nav-center">
+            <LiquidNavbar
+              tone="light"
+              active={navActive}
+              onChange={handleNavChange}
+              items={navItems}
+            />
+          </div>
 
           <div className="gl-nav-right">
             <button type="button" className="gl-btn gl-btn-sm" onClick={() => setChatOpen(true)}>
               <ChatBubbleIcon />
-              <span>Tanya AI</span>
+              <span>{t.navAskAi}</span>
             </button>
-            <span className="gl-lang" title="Bahasa Malaysia">
-              BM
-            </span>
+            <LanguageToggle compact />
           </div>
         </div>
       </header>
@@ -181,45 +165,44 @@ export function ClinicWebsite({ branches, hoursText, paymentText, faqCount }: Pr
               <div className="gl-hero-copy">
                 <div className="gl-pill-badge">
                   <span className="gl-live-dot" aria-hidden="true" />
-                  <span>
-                    {branches.length} Cawangan Aktif · {branchLabel}
-                  </span>
+                  <span>{t.heroBadge(branches.length, branchLabel)}</span>
                 </div>
 
                 <h1 className="gl-h1">
-                  Rawatan klinik moden.
+                  {t.heroTitleLine1}
                   <br />
-                  Ditempah dalam seminit.
+                  {t.heroTitleLine2}
                 </h1>
 
-                <p className="gl-lede">
-                  Semak harga servis, syarat berpuasa, diskaun kumpulan dan buat permintaan temu
-                  janji terus melalui Pembantu AI KlinikVista.
-                </p>
+                <p className="gl-lede">{t.heroSubtitle}</p>
 
                 <div className="gl-hero-cta">
                   <button
                     type="button"
                     className="gl-btn"
-                    onClick={() => openWithPrompt("Saya nak buat temu janji")}
+                    onClick={() =>
+                      openWithPrompt(
+                        lang === "en" ? "I would like to book an appointment" : "Saya nak buat temu janji",
+                      )
+                    }
                   >
                     <CalendarIcon size={16} />
-                    <span>Tempah Temu Janji AI</span>
+                    <span>{t.heroBookCta}</span>
                   </button>
                   <a href="#servis" className="gl-btn-glass">
-                    Lihat Servis &amp; Harga
+                    {t.heroServicesCta}
                   </a>
                 </div>
 
                 <div className="gl-trust-row">
                   <span>
-                    <CheckIcon size={14} /> Tiada caj tersembunyi
+                    <CheckIcon size={14} /> {t.trustNoHidden}
                   </span>
                   <span>
-                    <CheckIcon size={14} /> Doktor bertauliah
+                    <CheckIcon size={14} /> {t.trustDoctors}
                   </span>
                   <span>
-                    <CheckIcon size={14} /> {faqCount} FAQ disegerakkan
+                    <CheckIcon size={14} /> {t.trustFaqSynced(faqCount)}
                   </span>
                 </div>
               </div>
@@ -228,7 +211,7 @@ export function ClinicWebsite({ branches, hoursText, paymentText, faqCount }: Pr
                 <div className="gl-hero-photo">
                   <Image
                     src="/images/family-care.jpg"
-                    alt="Konsultasi pesakit bersama doktor di KlinikVista"
+                    alt="KlinikVista consultation"
                     fill
                     priority
                     sizes="(max-width: 960px) 100vw, 560px"
@@ -236,37 +219,46 @@ export function ClinicWebsite({ branches, hoursText, paymentText, faqCount }: Pr
                   />
                 </div>
 
-                {/* Floating frosted-glass AI booking card */}
-                <aside className="gl-float-card" aria-label="Pratonton Pembantu AI KlinikVista">
+                <aside className="gl-float-card" aria-label={t.floatTitle}>
                   <div className="gl-float-head">
                     <span className="gl-float-title">
                       <AiSupportIcon size={15} />
-                      <span>Pembantu AI KlinikVista</span>
+                      <span>{t.floatTitle}</span>
                     </span>
                     <span className="gl-live-dot" aria-hidden="true" />
                   </div>
-                  <p className="gl-float-text">
-                    Temu janji di cawangan {primaryBranch} pada Isnin, 10:00 pagi sedia untuk disemak.
-                  </p>
+                  <p className="gl-float-text">{t.floatPreview(primaryBranch)}</p>
                   <div className="gl-float-actions">
                     <button
                       type="button"
                       className="gl-btn gl-btn-xs"
-                      onClick={() => openWithPrompt(`Saya nak buat temu janji di cawangan ${primaryBranch}`)}
+                      onClick={() =>
+                        openWithPrompt(
+                          lang === "en"
+                            ? `I want to book an appointment at ${primaryBranch} branch`
+                            : `Saya nak buat temu janji di cawangan ${primaryBranch}`,
+                        )
+                      }
                     >
-                      Sahkan Temu Janji
+                      {t.floatConfirm}
                     </button>
                     <button
                       type="button"
                       className="gl-btn-glass gl-btn-xs"
-                      onClick={() => openWithPrompt("Bila waktu operasi klinik?")}
+                      onClick={() =>
+                        openWithPrompt(
+                          lang === "en"
+                            ? "What are the clinic operating hours?"
+                            : "Bila waktu operasi klinik?",
+                        )
+                      }
                     >
-                      Ubah Masa
+                      {t.floatReschedule}
                     </button>
                   </div>
                   <div className="gl-float-foot">
                     <CheckIcon size={13} />
-                    <span>Disimpan ke Sheet · Menunggu pengesahan staf</span>
+                    <span>{t.floatFooter}</span>
                   </div>
                 </aside>
               </div>
@@ -278,16 +270,16 @@ export function ClinicWebsite({ branches, hoursText, paymentText, faqCount }: Pr
                 <span className="gl-ic-badge">
                   <PinIcon />
                 </span>
-                <h3>Cawangan</h3>
+                <h3>{t.infoBranches}</h3>
                 <p className="gl-info-strong">{branchLabel}</p>
-                <p>{branches.length} cawangan aktif</p>
+                <p>{t.infoBranchesSub(branches.length)}</p>
               </article>
 
               <article className="gl-info-card">
                 <span className="gl-ic-badge">
                   <ClockIcon />
                 </span>
-                <h3>Waktu Operasi</h3>
+                <h3>{t.infoHours}</h3>
                 {hoursLines.map((line, i) => (
                   <p key={line} className={i === 0 ? "gl-info-strong" : undefined}>
                     {line}
@@ -299,7 +291,7 @@ export function ClinicWebsite({ branches, hoursText, paymentText, faqCount }: Pr
                 <span className="gl-ic-badge">
                   <CardPayIcon />
                 </span>
-                <h3>Pembayaran</h3>
+                <h3>{t.infoPayment}</h3>
                 {paymentLines.map((line, i) => (
                   <p key={line} className={i === 0 ? "gl-info-strong" : undefined}>
                     {line}
@@ -311,8 +303,8 @@ export function ClinicWebsite({ branches, hoursText, paymentText, faqCount }: Pr
                 <span className="gl-ic-badge gl-ic-danger">
                   <SirenIcon />
                 </span>
-                <h3>Kecemasan 999</h3>
-                <p>Hubungi 999 atau terus ke jabatan kecemasan terdekat.</p>
+                <h3>{t.infoEmergency}</h3>
+                <p>{t.infoEmergencyBody}</p>
               </a>
             </div>
           </div>
@@ -322,14 +314,12 @@ export function ClinicWebsite({ branches, hoursText, paymentText, faqCount }: Pr
         <section id="servis" className="gl-section">
           <div className="gl-wrap">
             <header className="gl-section-head">
-              <h2>Servis Klinik</h2>
-              <p>
-                Klik mana-mana servis untuk menyemak harga terkini atau menempah melalui Pembantu AI.
-              </p>
+              <h2>{t.servicesTitle}</h2>
+              <p>{t.servicesSubtitle}</p>
             </header>
 
             <div className="gl-svc-grid">
-              {SERVICES.map((svc) => (
+              {t.services.map((svc, idx) => (
                 <button
                   key={svc.title}
                   type="button"
@@ -338,7 +328,7 @@ export function ClinicWebsite({ branches, hoursText, paymentText, faqCount }: Pr
                 >
                   <div className="gl-svc-thumb">
                     <Image
-                      src={svc.image}
+                      src={SERVICE_IMAGES[idx % SERVICE_IMAGES.length]}
                       alt=""
                       fill
                       sizes="(max-width: 640px) 100vw, 136px"
@@ -349,7 +339,7 @@ export function ClinicWebsite({ branches, hoursText, paymentText, faqCount }: Pr
                     <h3>{svc.title}</h3>
                     <p>{svc.desc}</p>
                     <span className="gl-teal-link">
-                      Tanya harga &amp; tempah <Chevron />
+                      {t.servicesAskLink} <Chevron />
                     </span>
                   </div>
                 </button>
@@ -362,8 +352,8 @@ export function ClinicWebsite({ branches, hoursText, paymentText, faqCount }: Pr
         <section id="cawangan" className="gl-section">
           <div className="gl-wrap">
             <header className="gl-section-head">
-              <h2>Cawangan Kami</h2>
-              <p>Senarai cawangan disegerakkan terus daripada Google Sheet FAQ rasmi klinik.</p>
+              <h2>{t.branchesTitle}</h2>
+              <p>{t.branchesSubtitle}</p>
             </header>
 
             <div className="gl-branch-grid">
@@ -372,7 +362,7 @@ export function ClinicWebsite({ branches, hoursText, paymentText, faqCount }: Pr
                   <div className="gl-branch-photo">
                     <Image
                       src={BRANCH_PHOTOS[idx % BRANCH_PHOTOS.length]}
-                      alt={`Cawangan KlinikVista ${branch}`}
+                      alt={`KlinikVista ${branch}`}
                       fill
                       sizes="(max-width: 760px) 100vw, 540px"
                       style={{ objectFit: "cover" }}
@@ -384,9 +374,15 @@ export function ClinicWebsite({ branches, hoursText, paymentText, faqCount }: Pr
                     <button
                       type="button"
                       className="gl-btn gl-btn-full"
-                      onClick={() => openWithPrompt(`Saya nak buat temu janji di cawangan ${branch}`)}
+                      onClick={() =>
+                        openWithPrompt(
+                          lang === "en"
+                            ? `I want to book an appointment at ${branch} branch`
+                            : `Saya nak buat temu janji di cawangan ${branch}`,
+                        )
+                      }
                     >
-                      Tempah di {branch}
+                      {t.branchBookCta(branch)}
                     </button>
                   </div>
                 </article>
@@ -399,19 +395,16 @@ export function ClinicWebsite({ branches, hoursText, paymentText, faqCount }: Pr
       {/* ---------------- Minimal Frosted Footer ---------------- */}
       <footer className="gl-footer">
         <div className="gl-wrap gl-footer-inner">
-          <p>
-            KlinikVista · Sistem demo penilaian teknikal (data rekaan sepenuhnya) · {faqCount} FAQ
-            langsung.
-          </p>
+          <p>{t.footerCopy(faqCount)}</p>
           <a href="tel:999" className="gl-footer-sos">
-            Kecemasan: Hubungi 999
+            {t.footerEmergency}
           </a>
         </div>
       </footer>
 
       {/* ---------------- Floating Frosted Teal AI Trigger / Chat Widget ---------------- */}
       {chatOpen ? (
-        <div className="widget-frame" role="dialog" aria-label="Pembantu AI KlinikVista">
+        <div className="widget-frame" role="dialog" aria-label="KlinikVista AI">
           <ChatApp
             mode="widget"
             queuedPrompt={queuedPrompt}
@@ -423,7 +416,7 @@ export function ClinicWebsite({ branches, hoursText, paymentText, faqCount }: Pr
           type="button"
           className="gl-fab"
           onClick={() => setChatOpen(true)}
-          aria-label="Buka Pembantu AI KlinikVista"
+          aria-label="KlinikVista AI"
         >
           <span className="gl-fab-dot" aria-hidden="true" />
           <span>KlinikVista AI</span>

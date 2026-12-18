@@ -39,11 +39,12 @@ export async function respond(input: {
   history: ChatTurn[];
   draft: BookingFields | null;
   faq: FaqSnapshot;
+  preferredLang?: "ms" | "en";
 }): Promise<ChatResponse> {
   const started = Date.now();
-  const { message, faq } = input;
+  const { message, faq, preferredLang = "ms" } = input;
   const draft = input.draft ?? emptyFields();
-  const english = looksEnglish(message);
+  const english = preferredLang === "en" ? true : looksEnglish(message);
 
   // 1. Deterministic guardrails
   const hit = checkGuardrails(message);
@@ -67,7 +68,7 @@ export async function respond(input: {
 
   // 2. Model call, grounded in the FAQ snapshot read for this request
   const ai = await generateJson<ModelReply>({
-    system: buildSystemPrompt(faq.entries, draft),
+    system: buildSystemPrompt(faq.entries, draft, preferredLang),
     messages: toGeminiMessages([...input.history, { role: "user", text: message }]),
     schema: REPLY_SCHEMA,
   });

@@ -21,6 +21,7 @@ const BookingDraftSchema = z
 const RequestSchema = z.object({
   message: z.string().trim().min(1).max(1000),
   sessionId: z.string().trim().max(64).optional(),
+  preferredLang: z.enum(["ms", "en"]).optional(),
   history: z
     .array(
       z.object({
@@ -62,6 +63,7 @@ export async function POST(req: Request) {
       history: parsed.data.history,
       draft: parsed.data.draft ?? null,
       faq,
+      preferredLang: parsed.data.preferredLang,
     });
 
     // Best-effort observability log to Sheet (never blocks the patient)

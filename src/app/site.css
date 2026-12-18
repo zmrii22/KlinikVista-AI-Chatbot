@@ -247,10 +247,16 @@
   }
 }
 
+.gl-nav-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .gl-nav-right {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
 }
 
 .gl-lang {
@@ -799,6 +805,12 @@
   }
   .gl-info-grid {
     grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 960px) {
+  .gl-nav-center {
+    display: none;
   }
 }
 

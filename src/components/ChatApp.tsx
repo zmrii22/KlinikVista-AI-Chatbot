@@ -2,6 +2,18 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import {
+  Calendar,
+  Clock,
+  CreditCard,
+  Home,
+  Maximize2,
+  PanelRight,
+  Percent,
+  Phone,
+  RefreshCw,
+  X,
+} from "lucide-react";
 import type {
   BookingFields,
   BookingState,
@@ -11,18 +23,12 @@ import type {
   ReplyKind,
   ReplyMeta,
 } from "@/lib/types";
-import {
-  AiSupportIcon,
-  AlertIcon,
-  CloseIcon,
-  InspectorIcon,
-  PhoneIcon,
-  RefreshIcon,
-  SendIcon,
-  SourceIcon,
-} from "./Icons";
+import { useLanguage } from "@/lib/i18n/LanguageContext";
+import { AiSupportIcon, AlertIcon, CloseIcon, PhoneIcon, SourceIcon } from "./Icons";
 import { BookingCard } from "./BookingCard";
 import { InspectorDrawer } from "./InspectorDrawer";
+import { LanguageToggle } from "./ui/LanguageToggle";
+import { PromptInputBox } from "./ui/ai-prompt-box";
 
 type Message = {
   id: string;
@@ -46,12 +52,7 @@ type FaqStatus = {
   loading: boolean;
 };
 
-const QUICK_PROMPTS = [
-  "Berapa harga konsultasi doktor dan cuci luka?",
-  "Kalau 3 orang buat medical checkup asas, ada diskaun?",
-  "Bila waktu operasi dan di mana cawangan klinik?",
-  "Saya nak buat temu janji",
-];
+const PROMPT_ICONS = [CreditCard, Percent, Clock, Calendar];
 
 function uid() {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -64,6 +65,7 @@ type ChatAppProps = {
 };
 
 export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: ChatAppProps) {
+  const { lang, t } = useLanguage();
   const [sessionId, setSessionId] = useState(() => uid());
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
@@ -93,7 +95,7 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
     try {
       const res = await fetch("/api/faq", { cache: "no-store" });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Gagal memuat FAQ");
+      if (!res.ok) throw new Error(data.error || "FAQ load error");
       setFaq({
         count: data.count,
         fetchedAt: data.fetchedAt,
@@ -107,7 +109,7 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
       setFaq((prev) => ({
         ...prev,
         loading: false,
-        error: err instanceof Error ? err.message : "Gagal menyambung ke Google Sheet",
+        error: err instanceof Error ? err.message : "Sheet error",
       }));
     }
   }
@@ -129,11 +131,6 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queuedPrompt]);
 
-  function autoResize(el: HTMLTextAreaElement) {
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
-  }
-
   async function sendMessage(rawText: string) {
     const text = rawText.trim();
     if (!text || sending) return;
@@ -143,7 +140,6 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
 
     setMessages((prev) => [...prev, userMsg]);
     setInput("");
-    if (inputRef.current) inputRef.current.style.height = "auto";
     setSending(true);
     setOpenSource(null);
 
@@ -154,6 +150,7 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
         body: JSON.stringify({
           message: text,
           sessionId,
+          preferredLang: lang === "en" ? "en" : "ms",
           history,
           draft: draft?.fields ?? null,
         }),
@@ -162,7 +159,7 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
       if (!res.ok) {
         setMessages((prev) => [
           ...prev,
-          { id: uid(), role: "assistant", text: data.error || "Ralat pelayan. Sila cuba lagi.", time: nowTime() },
+          { id: uid(), role: "assistant", text: data.error || t.serverError, time: nowTime() },
         ]);
         return;
       }
@@ -186,12 +183,7 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
     } catch {
       setMessages((prev) => [
         ...prev,
-        {
-          id: uid(),
-          role: "assistant",
-          text: "Sambungan terputus. Sila semak internet anda dan cuba semula.",
-          time: nowTime(),
-        },
+        { id: uid(), role: "assistant", text: t.networkError, time: nowTime() },
       ]);
     } finally {
       setSending(false);
@@ -207,108 +199,167 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
     inputRef.current?.focus();
   }
 
-  function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      sendMessage(input);
-    }
-  }
-
   const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant" && m.meta);
   const collectedEntries = draft
     ? Object.entries(draft.fields).filter(([, v]) => Boolean(v))
     : [];
 
+  const faqBadge = (
+    <button
+      type="button"
+      className="sync-pill tabular"
+      onClick={() => {
+        setDrawerTab("faq");
+        setDrawerOpen(true);
+      }}
+      title="FAQ Google Sheet"
+    >
+      <span
+        className={`sync-dot ${faq.error ? "error" : faq.loading ? "loading" : ""}`}
+        aria-hidden="true"
+      />
+      {faq.error ? (
+        <span>{t.chatSheetError}</span>
+      ) : faq.loading && !faq.count ? (
+        <span>{t.chatConnecting}</span>
+      ) : (
+        <span>
+          {faq.count} FAQ{faq.fetchedAt ? ` · ${shortTime(faq.fetchedAt)}` : ""}
+        </span>
+      )}
+    </button>
+  );
+
   return (
     <div className={mode === "widget" ? "shell shell-widget" : "shell"}>
-      <header className="topbar">
-        <div className="brand">
-          <div className="brand-mark">
-            <AiSupportIcon size={mode === "widget" ? 19 : 21} />
-            <span className="brand-online" aria-hidden="true" />
+      {/* Soft pastel mint/teal ambient glows behind frosted surfaces */}
+      <div className="chat-ambient chat-ambient-a" aria-hidden="true" />
+      <div className="chat-ambient chat-ambient-b" aria-hidden="true" />
+
+      {mode === "widget" ? (
+        /* ---------- Floating Widget Clean 2-Row Header (Zero Collision) ---------- */
+        <header className="topbar topbar-widget">
+          <div className="topbar-row">
+            <div className="brand">
+              <div className="brand-mark brand-mark-sm">
+                <AiSupportIcon size={18} />
+                <span className="brand-online" aria-hidden="true" />
+              </div>
+              <div className="brand-text">
+                <h1 className="brand-name">KlinikVista AI</h1>
+              </div>
+            </div>
+
+            <div className="topbar-actions">
+              <LanguageToggle compact />
+              <button
+                type="button"
+                className="icon-btn icon-btn-sq"
+                aria-pressed={drawerOpen}
+                onClick={() => {
+                  if (!drawerOpen) setDrawerTab("telemetry");
+                  setDrawerOpen((v) => !v);
+                }}
+                title={t.chatInspectorBtn}
+                aria-label={t.chatInspectorBtn}
+              >
+                <PanelRight size={15} />
+              </button>
+              <Link
+                href="/chat"
+                className="icon-btn icon-btn-sq"
+                title={t.chatExpandTitle}
+                aria-label={t.chatExpandTitle}
+              >
+                <Maximize2 size={14} />
+              </Link>
+              {onCloseWidget && (
+                <button
+                  type="button"
+                  className="icon-btn icon-btn-sq"
+                  onClick={onCloseWidget}
+                  title={t.chatCloseTitle}
+                  aria-label={t.chatCloseTitle}
+                >
+                  <X size={15} />
+                </button>
+              )}
+            </div>
           </div>
-          <div>
-            <h1 className="brand-name">KlinikVista AI</h1>
-            <p className="brand-sub">Khidmat Pelanggan AI · Dalam Talian</p>
+
+          <div className="topbar-subrow">
+            <p className="brand-sub">{t.chatSubtitle}</p>
+            <div className="topbar-subrow-right">
+              {faqBadge}
+              {messages.length > 0 && (
+                <button
+                  type="button"
+                  className="icon-btn icon-btn-xs"
+                  onClick={handleReset}
+                  title={t.chatNewBtn}
+                  aria-label={t.chatNewBtn}
+                >
+                  <RefreshCw size={12} />
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        </header>
+      ) : (
+        /* ---------- Full-Screen Frosted Header ---------- */
+        <>
+          <header className="topbar">
+            <div className="brand">
+              <div className="brand-mark">
+                <AiSupportIcon size={20} />
+                <span className="brand-online" aria-hidden="true" />
+              </div>
+              <div className="brand-text">
+                <h1 className="brand-name">KlinikVista AI</h1>
+                <p className="brand-sub">{t.chatSubtitle}</p>
+              </div>
+            </div>
 
-        <div className="topbar-actions">
-          {mode === "full" && (
-            <Link href="/" className="icon-btn" style={{ textDecoration: "none" }}>
-              Laman Utama
-            </Link>
-          )}
-          <button
-            type="button"
-            className="sync-pill tabular"
-            onClick={() => {
-              setDrawerTab("faq");
-              setDrawerOpen(true);
-            }}
-            title="Lihat data FAQ langsung dari Google Sheet"
-          >
-            <span
-              className={`sync-dot ${faq.error ? "error" : faq.loading ? "loading" : ""}`}
-              aria-hidden="true"
-            />
-            {faq.error ? (
-              <span>Sheet tidak tersambung</span>
-            ) : faq.loading && !faq.count ? (
-              <span>Menyambung…</span>
-            ) : (
-              <span>
-                {faq.count} FAQ
-                <span className="sync-label-long">
-                  {faq.fetchedAt ? ` · ${shortTime(faq.fetchedAt)}` : ""}
-                </span>
-              </span>
-            )}
-          </button>
+            <div className="topbar-actions">
+              <LanguageToggle />
+              {faqBadge}
+              <Link href="/" className="icon-btn" style={{ textDecoration: "none" }}>
+                <Home size={14} />
+                <span className="btn-label-sm">{t.chatHomeBtn}</span>
+              </Link>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-pressed={drawerOpen}
+                onClick={() => {
+                  if (!drawerOpen) setDrawerTab("telemetry");
+                  setDrawerOpen((v) => !v);
+                }}
+              >
+                <PanelRight size={14} />
+                <span className="btn-label-sm">{t.chatInspectorBtn}</span>
+              </button>
+              {messages.length > 0 && (
+                <button type="button" className="icon-btn" onClick={handleReset} title={t.chatNewBtn}>
+                  <RefreshCw size={14} />
+                  <span className="btn-label-sm">{t.chatNewBtn}</span>
+                </button>
+              )}
+            </div>
+          </header>
 
-          <button
-            type="button"
-            className="icon-btn"
-            aria-pressed={drawerOpen}
-            onClick={() => {
-              if (!drawerOpen) setDrawerTab("telemetry");
-              setDrawerOpen((v) => !v);
-            }}
-            title="Buka panel pemeriksa AI"
-          >
-            <InspectorIcon />
-            {mode === "full" && <span className="btn-label-sm">Inspector</span>}
-          </button>
-
-          {mode === "widget" && (
-            <Link href="/chat" className="icon-btn" style={{ textDecoration: "none" }} title="Buka skrin penuh">
-              Skrin Penuh
-            </Link>
-          )}
-
-          {messages.length > 0 && (
-            <button type="button" className="icon-btn" onClick={handleReset} title="Mula perbualan baharu">
-              <RefreshIcon />
-              {mode === "full" && <span className="btn-label-sm">Baharu</span>}
-            </button>
-          )}
-
-          {mode === "widget" && onCloseWidget && (
-            <button type="button" className="icon-btn" onClick={onCloseWidget} aria-label="Tutup tetingkap chat">
-              <CloseIcon />
-            </button>
-          )}
-        </div>
-      </header>
-
-      {mode === "full" && (
-        <div className="info-strip" aria-label="Maklumat ringkas klinik">
-          <span className="info-strip-item">Jawapan terus dari Google Sheet FAQ</span>
-          <span className="info-strip-item">Isn–Jum 9pg–9mlm · Sab 9pg–5ptg · Ahad Tutup</span>
-          <a href="tel:999" className="info-strip-item info-strip-emergency">
-            <PhoneIcon size={13} /> Kecemasan: 999
-          </a>
-        </div>
+          <div className="info-strip" aria-label="Clinic info">
+            <div className="info-strip-left">
+              <span>{t.chatInfoLead}</span>
+              <span aria-hidden="true">·</span>
+              <span>{t.chatInfoHours}</span>
+            </div>
+            <a href="tel:999" className="emergency-pill">
+              <Phone size={12} />
+              <span>{t.chatEmergencyPill}</span>
+            </a>
+          </div>
+        </>
       )}
 
       <div className="workspace">
@@ -316,24 +367,28 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
           <div className="messages-scroll" ref={scrollRef}>
             <div className="messages-inner">
               {messages.length === 0 && (
-                <section className="welcome" aria-label="Pengenalan">
-                  <h2 className="welcome-title">Selamat datang ke KlinikVista</h2>
+                <section className="welcome" aria-label={t.welcomeTitle}>
+                  <h2 className="welcome-title">{t.welcomeTitle}</h2>
                   <p className="welcome-copy">
-                    Tanya tentang harga servis, waktu operasi, cawangan atau persediaan medical checkup.
-                    Semua jawapan dirujuk terus daripada Google Sheet FAQ klinik, dan saya boleh bantu
-                    merekod permintaan temu janji anda.
+                    {mode === "widget" ? t.welcomeBodyWidget : t.welcomeBodyFull}
                   </p>
-                  <div className="quick-list">
-                    {QUICK_PROMPTS.map((q) => (
-                      <button
-                        key={q}
-                        type="button"
-                        className="quick-chip"
-                        onClick={() => sendMessage(q)}
-                      >
-                        {q}
-                      </button>
-                    ))}
+                  <div className={mode === "widget" ? "quick-grid quick-grid-stack" : "quick-grid"}>
+                    {t.quickPrompts.map((q, idx) => {
+                      const Icon = PROMPT_ICONS[idx % PROMPT_ICONS.length];
+                      return (
+                        <button
+                          key={q}
+                          type="button"
+                          className="quick-chip"
+                          onClick={() => sendMessage(q)}
+                        >
+                          <span className="quick-chip-ic" aria-hidden="true">
+                            <Icon size={16} />
+                          </span>
+                          <span>{q}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </section>
               )}
@@ -343,7 +398,7 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
                   {m.role === "assistant" ? (
                     <div className="msg-meta">
                       <span className="msg-avatar" aria-hidden="true">
-                        <AiSupportIcon size={14} />
+                        <AiSupportIcon size={13} />
                       </span>
                       <span className="msg-sender">KlinikVista AI</span>
                       <span className="tabular">{m.time}</span>
@@ -368,7 +423,7 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
                     {m.kind === "emergency" && (
                       <div className="emergency-head">
                         <AlertIcon />
-                        <span>Amaran Kecemasan</span>
+                        <span>{t.emergencyHeading}</span>
                       </div>
                     )}
 
@@ -376,13 +431,13 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
 
                     {m.kind === "emergency" && (
                       <a href="tel:999" className="emergency-cta">
-                        <PhoneIcon /> Hubungi 999 Sekarang
+                        <PhoneIcon /> {t.emergencyCallBtn}
                       </a>
                     )}
                   </div>
 
                   {m.sources && m.sources.length > 0 && (
-                    <div className="sources-row" aria-label="Sumber FAQ">
+                    <div className="sources-row" aria-label="FAQ sources">
                       {m.sources.map((src) => (
                         <button
                           key={src.id}
@@ -404,17 +459,16 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
                   )}
 
                   {openSource?.msgId === m.id && (
-                    <div className="source-preview" role="region" aria-label="Petikan FAQ">
+                    <div className="source-preview" role="region" aria-label={t.sourceLabel}>
                       <div className="source-preview-head">
                         <span className="tabular">
-                          Sumber rasmi · FAQ #{openSource.entry.id} ({openSource.entry.category})
+                          {t.sourceLabel} · FAQ #{openSource.entry.id} ({openSource.entry.category})
                         </span>
                         <button
                           type="button"
-                          className="icon-btn"
-                          style={{ padding: "2px 6px" }}
+                          className="icon-btn icon-btn-xs"
                           onClick={() => setOpenSource(null)}
-                          aria-label="Tutup petikan sumber"
+                          aria-label="Close"
                         >
                           <CloseIcon size={13} />
                         </button>
@@ -431,7 +485,7 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
                       bookingEnabled={faq.bookingEnabled}
                       onConfirmed={() => setDraft(null)}
                       onEditRequest={() => {
-                        setInput("Saya ingin ubah butiran temu janji: ");
+                        setInput(t.editBookingPrefix);
                         inputRef.current?.focus();
                       }}
                     />
@@ -440,7 +494,7 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
               ))}
 
               {sending && (
-                <div className="msg-row assistant" aria-live="polite" aria-label="Sedang menaip">
+                <div className="msg-row assistant" aria-live="polite" aria-label={t.typingLabel}>
                   <div className="typing">
                     <span />
                     <span />
@@ -453,51 +507,29 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
 
           <div className="composer-wrap">
             {draft && !draft.complete && collectedEntries.length > 0 && (
-              <div className="draft-strip" aria-label="Kemajuan temu janji">
-                <span>Draf temu janji ({collectedEntries.length}/5):</span>
+              <div className="draft-strip" aria-label="Booking progress">
+                <span>{t.draftProgress(collectedEntries.length)}</span>
                 {collectedEntries.map(([k, v]) => (
                   <span key={k} className="draft-tag">
-                    {FIELD_LABEL[k] ?? k}: {v}
+                    {FIELD_LABEL[lang][k] ?? k}: {v}
                   </span>
                 ))}
               </div>
             )}
 
-            <form
-              className="composer-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                sendMessage(input);
-              }}
-            >
-              <textarea
-                ref={inputRef}
-                className="composer-input"
-                rows={1}
+            <div className="composer-outer">
+              <PromptInputBox
                 value={input}
-                onChange={(e) => {
-                  setInput(e.target.value);
-                  autoResize(e.target);
-                }}
-                onKeyDown={handleKeyDown}
-                placeholder="Tanya harga, waktu operasi atau buat temu janji…"
-                aria-label="Mesej anda"
-                maxLength={1000}
-                disabled={sending}
+                onValueChange={setInput}
+                onSend={(msg) => sendMessage(msg)}
+                isLoading={sending}
+                placeholder={t.inputPlaceholder}
+                sendLabel={lang === "en" ? "Send message" : "Hantar mesej"}
+                textareaRef={inputRef}
               />
-              <button
-                type="submit"
-                className="send-btn"
-                disabled={sending || !input.trim()}
-                aria-label="Hantar mesej"
-              >
-                <SendIcon />
-              </button>
-            </form>
+            </div>
 
-            <p className="composer-note">
-              Jawapan dirujuk terus dari FAQ rasmi · Tidak memberi diagnosis atau cadangan ubat · Kecemasan: hubungi 999
-            </p>
+            <p className="composer-note">{t.composerDisclaimer}</p>
           </div>
         </main>
 
@@ -521,12 +553,9 @@ export function ChatApp({ mode = "full", queuedPrompt = null, onCloseWidget }: C
   );
 }
 
-const FIELD_LABEL: Record<string, string> = {
-  service: "Servis",
-  branch: "Cawangan",
-  date: "Tarikh",
-  name: "Nama",
-  phone: "Telefon",
+const FIELD_LABEL: Record<"bm" | "en", Record<string, string>> = {
+  bm: { service: "Servis", branch: "Cawangan", date: "Tarikh", name: "Nama", phone: "Telefon" },
+  en: { service: "Service", branch: "Branch", date: "Date", name: "Name", phone: "Phone" },
 };
 
 function MessageText({ text }: { text: string }) {
